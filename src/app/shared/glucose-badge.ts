@@ -5,9 +5,9 @@ import { Arrow } from '../core/models';
 @Component({
   selector: 'app-glucose-badge',
   template: `
-    @if (info(); as i) {
-      <span [class]="'badge c-' + i.cls"><span aria-hidden="true">{{ i.icon }}</span> {{ i.label }}</span>
-      @if (hint() && i.cls === 'hipo') {
+    @if (info(); as informacion) {
+      <span [class]="'badge c-' + informacion.cls"><span aria-hidden="true">{{ informacion.icon }}</span> {{ informacion.label }}</span>
+      @if (hint() && informacion.cls === 'hipo') {
         <p class="hint">Actúa según el protocolo de hipoglucemia que os haya dado el equipo médico.</p>
       }
     }

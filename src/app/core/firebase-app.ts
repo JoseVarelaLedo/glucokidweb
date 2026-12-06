@@ -7,21 +7,21 @@ let dbPromise: Promise<Firestore> | undefined;
 
 /** Carga Firebase bajo demanda para que no pese en el arranque del modo local. */
 export function getFirebaseApp(): Promise<FirebaseApp> {
-  appPromise ??= import('firebase/app').then((m) => (m.getApps().length ? m.getApp() : m.initializeApp(firebaseConfig)));
+  appPromise ??= import('firebase/app').then((modulo) => (modulo.getApps().length ? modulo.getApp() : modulo.initializeApp(firebaseConfig)));
   return appPromise;
 }
 
 /** Instancia única de Firestore (con caché offline) compartida por toda la app. */
 export function getDb(): Promise<Firestore> {
   dbPromise ??= (async () => {
-    const app = await getFirebaseApp();
-    const fs = await import('firebase/firestore');
+    const aplicacion = await getFirebaseApp();
+    const firestore = await import('firebase/firestore');
     try {
-      return fs.initializeFirestore(app, {
-        localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }),
+      return firestore.initializeFirestore(aplicacion, {
+        localCache: firestore.persistentLocalCache({ tabManager: firestore.persistentMultipleTabManager() }),
       });
     } catch {
-      return fs.getFirestore(app);
+      return firestore.getFirestore(aplicacion);
     }
   })();
   return dbPromise;
@@ -31,9 +31,9 @@ export function getDb(): Promise<Firestore> {
 export async function wipeLocalCache(): Promise<void> {
   try {
     const db = await getDb();
-    const fs = await import('firebase/firestore');
-    await fs.terminate(db);
-    await fs.clearIndexedDbPersistence(db);
+    const firestore = await import('firebase/firestore');
+    await firestore.terminate(db);
+    await firestore.clearIndexedDbPersistence(db);
   } catch {
     /* mejor esfuerzo */
   }

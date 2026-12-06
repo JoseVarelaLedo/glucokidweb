@@ -10,9 +10,9 @@ type Purify = typeof import('dompurify').default;
 let purifyPromise: Promise<Purify> | undefined;
 
 function getPurify(): Promise<Purify> {
-  purifyPromise ??= import('dompurify').then((m) => {
-    const p = m.default;
-    p.addHook('afterSanitizeAttributes', (node) => {
+  purifyPromise ??= import('dompurify').then((modulo) => {
+    const purificador = modulo.default;
+    purificador.addHook('afterSanitizeAttributes', (node) => {
       if (node.tagName === 'A') {
         const href = node.getAttribute('href') ?? '';
         if (/^https?:/i.test(href)) {
@@ -21,7 +21,7 @@ function getPurify(): Promise<Purify> {
         }
       }
     });
-    return p;
+    return purificador;
   });
   return purifyPromise;
 }
@@ -35,37 +35,37 @@ const PHONE_RE = /(\+\d{1,3}[\s.-]?\d(?:[\s.-]?\d){7,11})|(?<![\d+])([6-9]\d{2}[
 function linkifyPhones(root: HTMLElement): void {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const targets: Text[] = [];
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const el = (n as Text).parentElement;
-    if (!el || el.closest('a, code, pre')) continue;
+  for (let nodo = walker.nextNode(); nodo; nodo = walker.nextNode()) {
+    const elemento = (nodo as Text).parentElement;
+    if (!elemento || elemento.closest('a, code, pre')) continue;
     PHONE_RE.lastIndex = 0;
-    if (PHONE_RE.test((n as Text).data)) targets.push(n as Text);
+    if (PHONE_RE.test((nodo as Text).data)) targets.push(nodo as Text);
   }
-  for (const t of targets) {
+  for (const nodoTexto of targets) {
     const frag = document.createDocumentFragment();
-    const text = t.data;
+    const text = nodoTexto.data;
     let last = 0;
     PHONE_RE.lastIndex = 0;
-    for (let m = PHONE_RE.exec(text); m; m = PHONE_RE.exec(text)) {
-      if (m.index > last) frag.append(text.slice(last, m.index));
-      const a = document.createElement('a');
-      a.href = 'tel:' + m[0].replace(/[^\d+]/g, '');
-      a.textContent = m[0];
-      frag.append(a);
-      last = m.index + m[0].length;
+    for (let coincidencia = PHONE_RE.exec(text); coincidencia; coincidencia = PHONE_RE.exec(text)) {
+      if (coincidencia.index > last) frag.append(text.slice(last, coincidencia.index));
+      const enlace = document.createElement('a');
+      enlace.href = 'tel:' + coincidencia[0].replace(/[^\d+]/g, '');
+      enlace.textContent = coincidencia[0];
+      frag.append(enlace);
+      last = coincidencia.index + coincidencia[0].length;
     }
     if (last < text.length) frag.append(text.slice(last));
-    t.replaceWith(frag);
+    nodoTexto.replaceWith(frag);
   }
 }
 
-export async function renderMarkdown(md: string): Promise<string> {
+export async function renderMarkdown(textoMarkdown: string): Promise<string> {
   const [{ marked }, purify] = await Promise.all([import('marked'), getPurify()]);
-  const raw = marked.parse(md, { gfm: true, breaks: true, async: false }) as string;
-  const tpl = document.createElement('template');
-  tpl.innerHTML = raw;
-  linkifyPhones(tpl.content as unknown as HTMLElement);
-  return purify.sanitize(tpl.innerHTML, {
+  const raw = marked.parse(textoMarkdown, { gfm: true, breaks: true, async: false }) as string;
+  const plantilla = document.createElement('template');
+  plantilla.innerHTML = raw;
+  linkifyPhones(plantilla.content as unknown as HTMLElement);
+  return purify.sanitize(plantilla.innerHTML, {
     FORBID_TAGS: ['img', 'style', 'form', 'input', 'button', 'iframe', 'object', 'embed', 'svg', 'math'],
     ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|tel:|#|\/)/i,
     ADD_ATTR: ['target'],
@@ -73,7 +73,7 @@ export async function renderMarkdown(md: string): Promise<string> {
 }
 
 /** Primer título «# …» del documento (para proponer el nombre al subir un fichero). */
-export function firstHeading(md: string): string {
-  const m = /^\s{0,3}#{1,3}\s+(.+?)\s*#*\s*$/m.exec(md);
-  return m ? m[1].replace(/[*_`]/g, '').trim() : '';
+export function firstHeading(textoMarkdown: string): string {
+  const coincidencia = /^\s{0,3}#{1,3}\s+(.+?)\s*#*\s*$/m.exec(textoMarkdown);
+  return coincidencia ? coincidencia[1].replace(/[*_`]/g, '').trim() : '';
 }

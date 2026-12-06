@@ -81,8 +81,8 @@
             <section class="card admin-bar">
               <label for="viewuser">Niño</label>
               <select id="viewuser" [value]="data.viewUid()" (change)="switchUser($any($event.target).value)">
-                @for (u of users.spaces(); track u.uid) {
-                  <option [value]="u.uid" [selected]="u.uid === data.viewUid()">{{ users.kidLabel(u) }}{{ u.uid === auth.dataUid() ? ' (el mío)' : '' }}</option>
+                @for (espacio of users.spaces(); track espacio.uid) {
+                  <option [value]="espacio.uid" [selected]="espacio.uid === data.viewUid()">{{ users.kidLabel(espacio) }}{{ espacio.uid === auth.dataUid() ? ' (el mío)' : '' }}</option>
                 }
               </select>
             </section>
@@ -93,8 +93,8 @@
             <section class="card admin-bar">
               <label for="viewkid">Niño</label>
               <select id="viewkid" (change)="switchUser($any($event.target).value)">
-                @for (k of auth.children(); track k) {
-                  <option [value]="k" [selected]="k === data.viewUid()">{{ auth.childName(k) }}</option>
+                @for (nino of auth.children(); track nino) {
+                  <option [value]="nino" [selected]="nino === data.viewUid()">{{ auth.childName(nino) }}</option>
                 }
               </select>
             </section>
@@ -103,11 +103,11 @@
           }
           @if (alerts.list().length) {
             <section class="alerts" role="alert" aria-label="Avisos de los demás cuidadores">
-              @for (a of alerts.list().slice(0, 3); track a.id) {
-                <div class="alert-item" [class.hipo]="a.kind === 'hipo'" [class.hiper]="a.kind === 'hiper'">
+              @for (aviso of alerts.list().slice(0, 3); track aviso.id) {
+                <div class="alert-item" [class.hipo]="aviso.kind === 'hipo'" [class.hiper]="aviso.kind === 'hiper'">
                   <span class="alert-ic" aria-hidden="true">⚠</span>
-                  <span class="alert-txt">{{ alerts.text(a) }}</span>
-                  <button type="button" class="icon-btn" (click)="alerts.dismiss(a.id)" aria-label="Cerrar aviso">×</button>
+                  <span class="alert-txt">{{ alerts.text(aviso) }}</span>
+                  <button type="button" class="icon-btn" (click)="alerts.dismiss(aviso.id)" aria-label="Cerrar aviso">×</button>
                 </div>
               }
               @if (alerts.list().length > 3) {

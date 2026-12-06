@@ -56,8 +56,8 @@ export class PushService {
       await this.register();
       this.write(KEY_ON, '1');
       this.state.set('on');
-    } catch (e) {
-      this.error.set(this.explain(e));
+    } catch (error) {
+      this.error.set(this.explain(error));
       this.state.set('off');
     }
   }
@@ -86,19 +86,19 @@ export class PushService {
       const { messaging, token } = await this.getToken();
       if (token) {
         const db = await getDb();
-        const fs = await import('firebase/firestore');
+        const firestore = await import('firebase/firestore');
         const id = await this.hash(token);
-        await Promise.all(this.auth.children().map((k) => fs.deleteDoc(fs.doc(db, 'users', k, 'devices', id)).catch(() => undefined)));
+        await Promise.all(this.auth.children().map((uidNino) => firestore.deleteDoc(firestore.doc(db, 'users', uidNino, 'devices', id)).catch(() => undefined)));
       }
-      const m = await import('firebase/messaging');
-      await m.deleteToken(messaging).catch(() => undefined);
+      const moduloMensajeria = await import('firebase/messaging');
+      await moduloMensajeria.deleteToken(messaging).catch(() => undefined);
     } catch {
       /* mejor esfuerzo */
     }
   }
 
   /** Pide a la función de Netlify que avise a los demás cuidadores. Silencioso si no está configurada. */
-  async notifyOthers(space: string, a: AlertItem): Promise<void> {
+  async notifyOthers(space: string, aviso: AlertItem): Promise<void> {
     if (!firebaseEnabled || !vapidKey) return;
     try {
       const token = await this.auth.idToken();
@@ -106,7 +106,7 @@ export class PushService {
       await fetch(pushEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        body: JSON.stringify({ space, alert: { id: a.id, kind: a.kind, value: a.value, time: a.time, date: a.date } }),
+        body: JSON.stringify({ space, alert: { id: aviso.id, kind: aviso.kind, value: aviso.value, time: aviso.time, date: aviso.date } }),
         keepalive: true,
       });
     } catch {
@@ -117,13 +117,13 @@ export class PushService {
   /* ------------------------- interno ------------------------- */
 
   private async getToken() {
-    const app = await getFirebaseApp();
-    const m = await import('firebase/messaging');
-    if (!(await m.isSupported())) throw new Error('unsupported');
-    const reg = await navigator.serviceWorker.register('sw.js');
+    const aplicacionFirebase = await getFirebaseApp();
+    const moduloMensajeria = await import('firebase/messaging');
+    if (!(await moduloMensajeria.isSupported())) throw new Error('unsupported');
+    const registroServiceWorker = await navigator.serviceWorker.register('sw.js');
     await navigator.serviceWorker.ready;
-    const messaging = m.getMessaging(app);
-    const token = await m.getToken(messaging, { vapidKey, serviceWorkerRegistration: reg });
+    const messaging = moduloMensajeria.getMessaging(aplicacionFirebase);
+    const token = await moduloMensajeria.getToken(messaging, { vapidKey, serviceWorkerRegistration: registroServiceWorker });
     return { messaging, token };
   }
 
@@ -131,36 +131,36 @@ export class PushService {
     const { token } = await this.getToken();
     if (!token) throw new Error('no-token');
     const db = await getDb();
-    const fs = await import('firebase/firestore');
+    const firestore = await import('firebase/firestore');
     const id = await this.hash(token);
     const doc = { token, uid: this.auth.uid(), name: this.auth.name(), platform: navigator.userAgent.slice(0, 120), updatedAt: Date.now() };
     // El dispositivo recibe los avisos de TODOS los niños de la cuenta (un abuelo con varios nietos los recibe de todos)
-    await Promise.all(this.auth.children().map((k) => fs.setDoc(fs.doc(db, 'users', k, 'devices', id), doc)));
+    await Promise.all(this.auth.children().map((uidNino) => firestore.setDoc(firestore.doc(db, 'users', uidNino, 'devices', id), doc)));
   }
 
-  private async hash(s: string): Promise<string> {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
-    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 40);
+  private async hash(texto: string): Promise<string> {
+    const resumen = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
+    return [...new Uint8Array(resumen)].map((byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, 40);
   }
 
-  private explain(e: unknown): string {
-    const code = (e as { code?: string; message?: string }).code ?? '';
-    if ((e as Error)?.message === 'unsupported') return 'Este navegador no admite avisos push.';
+  private explain(error: unknown): string {
+    const code = (error as { code?: string; message?: string }).code ?? '';
+    if ((error as Error)?.message === 'unsupported') return 'Este navegador no admite avisos push.';
     if (code.includes('permission-blocked')) return 'Las notificaciones están bloqueadas en este navegador.';
     if (code === 'permission-denied') return 'No tienes permiso para registrar este dispositivo.';
     return 'No se ha podido activar. Comprueba la conexión y vuelve a intentarlo.';
   }
 
-  private read(k: string): string {
+  private read(clave: string): string {
     try {
-      return localStorage.getItem(k) ?? '';
+      return localStorage.getItem(clave) ?? '';
     } catch {
       return '';
     }
   }
-  private write(k: string, v: string): void {
+  private write(clave: string, valor: string): void {
     try {
-      localStorage.setItem(k, v);
+      localStorage.setItem(clave, valor);
     } catch {
       /* sin almacenamiento */
     }

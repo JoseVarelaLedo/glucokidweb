@@ -43,52 +43,52 @@ export function observedRatios(days: DayRecord[], from: string, to: string, food
   const byId = new Map<string, { name: string; ratios: number[] }>();
   let units = 0;
   let rations = 0;
-  let n = 0;
+  let cantidadComidas = 0;
   let excludedHigh = 0;
-  for (const d of days) {
-    if (d.date < from || d.date > to) continue;
-    for (const m of d.meals ?? []) {
-      if (m.kind !== 'rapida') continue;
-      const u = m.before?.units;
-      if (typeof u !== 'number' || !Number.isFinite(u) || u <= 0) continue;
-      const r = mealRations(m, foods);
-      if (!(r > 0)) continue;
-      const pre = m.before?.value;
-      if (typeof pre === 'number' && pre > OBS_MAX_PRE) {
+  for (const dia of days) {
+    if (dia.date < from || dia.date > to) continue;
+    for (const comida of dia.meals ?? []) {
+      if (comida.kind !== 'rapida') continue;
+      const unidades = comida.before?.units;
+      if (typeof unidades !== 'number' || !Number.isFinite(unidades) || unidades <= 0) continue;
+      const raciones = mealRations(comida, foods);
+      if (!(raciones > 0)) continue;
+      const glucosaPrevia = comida.before?.value;
+      if (typeof glucosaPrevia === 'number' && glucosaPrevia > OBS_MAX_PRE) {
         excludedHigh++;
         continue;
       }
-      const e = byId.get(m.injectionId) ?? { name: m.name, ratios: [] };
-      e.ratios.push(u / r);
-      byId.set(m.injectionId, e);
-      units += u;
-      rations += r;
-      n++;
+      const grupoComida = byId.get(comida.injectionId) ?? { name: comida.name, ratios: [] };
+      grupoComida.ratios.push(unidades / raciones);
+      byId.set(comida.injectionId, grupoComida);
+      units += unidades;
+      rations += raciones;
+      cantidadComidas++;
     }
   }
   const order = (id: string): number => {
-    const i = injections.findIndex((x) => x.id === id);
-    return i < 0 ? 1e6 : i;
+    const posicion = injections.findIndex((inyeccion) => inyeccion.id === id);
+    return posicion < 0 ? 1e6 : posicion;
   };
   const meals: ObservedRatio[] = [...byId.entries()]
-    .sort((a, b) => order(a[0]) - order(b[0]))
-    .map(([id, e]) => {
-      const s = [...e.ratios].sort((x, y) => x - y);
-      const med = median(s);
+    .sort((primero, segundo) => order(primero[0]) - order(segundo[0]))
+    .map(([id, grupoComida]) => {
+      const ordenadas = [...grupoComida.ratios].sort((primero, segundo) => primero - segundo);
+      const mediana = median(ordenadas);
       return {
         id,
-        name: injections.find((x) => x.id === id)?.name ?? e.name,
-        n: s.length,
-        unitsPerRation: med,
-        rationsPerUnit: med > 0 ? 1 / med : 0,
-        p25: quantile(s, 0.25),
-        p75: quantile(s, 0.75),
-        enough: s.length >= OBS_MIN,
+        name: injections.find((inyeccion) => inyeccion.id === id)?.name ?? grupoComida.name,
+        n: ordenadas.length,
+        unitsPerRation: mediana,
+        rationsPerUnit: mediana > 0 ? 1 / mediana : 0,
+        p25: quantile(ordenadas, 0.25),
+        p75: quantile(ordenadas, 0.75),
+        enough: ordenadas.length >= OBS_MIN,
       };
     });
   return {
     meals,
-    global: n && rations > 0 ? { n, unitsPerRation: units / rations, rationsPerUnit: rations / units } : null,
+    global: cantidadComidas && rations > 0 ? { n: cantidadComidas, unitsPerRation: units / rations, rationsPerUnit: rations / units } : null,
     excludedHigh,
   };
 }

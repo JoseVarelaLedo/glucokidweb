@@ -5,7 +5,7 @@ import { DataService } from '../../core/data.service';
 import { FOOD_GROUPS } from '../../core/defaults';
 import { Food } from '../../core/models';
 import { ImportPreview, MAX_FILE_BYTES, applyImport, foodsToJson, parseFoodsJson } from '../../core/foods-io';
-import { fmtNum, round, todayStr, uid } from '../../core/util';
+import { formatearNumero, round, fechaDeHoy, uid } from '../../core/util';
 
 @Component({
   selector: 'app-alimentos',
@@ -14,7 +14,7 @@ import { fmtNum, round, todayStr, uid } from '../../core/util';
 })
 export class Alimentos implements DoCheck, OnDestroy {
   protected readonly data = inject(DataService);
-  protected readonly fmt = fmtNum;
+  protected readonly formatoNumero = formatearNumero;
   protected readonly groupNames: readonly string[] = FOOD_GROUPS;
 
   protected readonly query = signal('');
@@ -30,19 +30,19 @@ export class Alimentos implements DoCheck, OnDestroy {
 
   protected exportFoods(): void {
     const json = foodsToJson(this.data.foods(), this.gramsPerRation());
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `glucokid-alimentos-${todayStr()}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const urlDescarga = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const enlace = document.createElement('a');
+    enlace.href = urlDescarga;
+    enlace.download = `glucokid-alimentos-${fechaDeHoy()}.json`;
+    document.body.appendChild(enlace);
+    enlace.click();
+    enlace.remove();
+    setTimeout(() => URL.revokeObjectURL(urlDescarga), 1000);
     this.ioMsg.set(`Exportados ${this.data.foods().length} alimentos.`);
   }
 
-  protected async onFile(ev: Event): Promise<void> {
-    const input = ev.target as HTMLInputElement;
+  protected async onFile(evento: Event): Promise<void> {
+    const input = evento.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = ''; // permite volver a elegir el mismo archivo
     this.ioMsg.set('');
@@ -56,15 +56,15 @@ export class Alimentos implements DoCheck, OnDestroy {
   }
 
   protected applyImport(): void {
-    const p = this.preview();
-    if (!p || !p.items.length) return;
+    const vistaPrevia = this.preview();
+    if (!vistaPrevia || !vistaPrevia.items.length) return;
     const mode = this.importMode();
-    if (mode === 'reemplazar' && !confirm(`Se sustituirá todo el catálogo (${this.data.foods().length} alimentos) por los ${p.items.length} del archivo. ¿Continuar?`)) return;
-    this.data.foods.set(applyImport(this.data.foods(), p, mode));
+    if (mode === 'reemplazar' && !confirm(`Se sustituirá todo el catálogo (${this.data.foods().length} alimentos) por los ${vistaPrevia.items.length} del archivo. ¿Continuar?`)) return;
+    this.data.foods.set(applyImport(this.data.foods(), vistaPrevia, mode));
     this.ioMsg.set(
       mode === 'reemplazar'
-        ? `Catálogo sustituido: ${p.items.length} alimentos.`
-        : `Importado: ${p.counts.nuevo} nuevos y ${p.counts.actualiza} actualizados.`,
+        ? `Catálogo sustituido: ${vistaPrevia.items.length} alimentos.`
+        : `Importado: ${vistaPrevia.counts.nuevo} nuevos y ${vistaPrevia.counts.actualiza} actualizados.`,
     );
     this.selectedId.set('');
     this.preview.set(null);
@@ -74,11 +74,11 @@ export class Alimentos implements DoCheck, OnDestroy {
     this.preview.set(null);
   }
 
-  protected readonly sel = computed<Food | undefined>(() => this.data.foods().find((f) => f.id === this.selectedId()));
+  protected readonly alimentoSeleccionado = computed<Food | undefined>(() => this.data.foods().find((alimento) => alimento.id === this.selectedId()));
 
   private readonly auto = new AutoSave<Food[]>(
     () => this.data.foods(),
-    (f) => this.data.saveFoods(f),
+    (alimentos) => this.data.saveFoods(alimentos),
   );
 
   constructor() {
@@ -95,49 +95,49 @@ export class Alimentos implements DoCheck, OnDestroy {
 
   /** Lista filtrada y agrupada. Es un método (no computed) porque los nombres/grupos se editan "in situ". */
   protected groups(): Array<{ name: string; foods: Food[] }> {
-    const q = this.query().trim().toLowerCase();
+    const consulta = this.query().trim().toLowerCase();
     const by = new Map<string, Food[]>();
-    for (const f of this.data.foods()) {
-      if (q && !f.name.toLowerCase().includes(q)) continue;
-      const list = by.get(f.group) ?? [];
-      list.push(f);
-      by.set(f.group, list);
+    for (const alimento of this.data.foods()) {
+      if (consulta && !alimento.name.toLowerCase().includes(consulta)) continue;
+      const list = by.get(alimento.group) ?? [];
+      list.push(alimento);
+      by.set(alimento.group, list);
     }
-    const order = (g: string) => {
-      const i = this.groupNames.indexOf(g);
-      return i < 0 ? 99 : i;
+    const order = (grupo: string) => {
+      const indice = this.groupNames.indexOf(grupo);
+      return indice < 0 ? 99 : indice;
     };
     return [...by.entries()]
-      .sort((a, b) => order(a[0]) - order(b[0]))
-      .map(([name, foods]) => ({ name, foods: [...foods].sort((a, b) => a.name.localeCompare(b.name, 'es')) }));
+      .sort((primero, segundo) => order(primero[0]) - order(segundo[0]))
+      .map(([name, foods]) => ({ name, foods: [...foods].sort((primero, segundo) => primero.name.localeCompare(segundo.name, 'es')) }));
   }
 
-  protected select(f: Food): void {
-    this.selectedId.set(f.id);
+  protected select(alimento: Food): void {
+    this.selectedId.set(alimento.id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   protected add(): void {
-    const f: Food = { id: uid(), name: 'Nuevo alimento', group: 'Otros', carbsPer100g: 0 };
-    this.data.foods.update((list) => [...list, f]);
+    const alimentoNuevo: Food = { id: uid(), name: 'Nuevo alimento', group: 'Otros', carbsPer100g: 0 };
+    this.data.foods.update((list) => [...list, alimentoNuevo]);
     this.query.set('');
-    this.select(f);
+    this.select(alimentoNuevo);
   }
 
-  protected remove(f: Food): void {
-    if (!confirm(`¿Eliminar «${f.name}» del catálogo?`)) return;
-    this.data.foods.update((list) => list.filter((x) => x.id !== f.id));
+  protected remove(alimento: Food): void {
+    if (!confirm(`¿Eliminar «${alimento.name}» del catálogo?`)) return;
+    this.data.foods.update((list) => list.filter((otroAlimento) => otroAlimento.id !== alimento.id));
     this.selectedId.set('');
   }
 
   /** Hidratos que aporta la cantidad de referencia elegida con el control gradual. */
-  protected carbsAtRef(f: Food): number {
-    return round((f.carbsPer100g * this.refGrams()) / 100, 2);
+  protected carbsAtRef(alimento: Food): number {
+    return round((alimento.carbsPer100g * this.refGrams()) / 100, 2);
   }
 
-  protected setCarbsAtRef(f: Food, value: number | null): void {
-    const v = value === null || Number.isNaN(value) || value < 0 ? 0 : value;
-    f.carbsPer100g = round((v * 100) / this.refGrams(), 4);
+  protected setCarbsAtRef(alimento: Food, value: number | null): void {
+    const hidratosEnReferencia = value === null || Number.isNaN(value) || value < 0 ? 0 : value;
+    alimento.carbsPer100g = round((hidratosEnReferencia * 100) / this.refGrams(), 4);
   }
 
   /** Gramos de hidratos de una ración (Ajustes; 10 g por defecto). */
@@ -146,18 +146,18 @@ export class Alimentos implements DoCheck, OnDestroy {
   }
 
   /** Gramos de ESTE alimento que equivalen a una ración (null si no tiene hidratos). */
-  protected rationGrams(f: Food): number | null {
-    return f.carbsPer100g > 0 ? round((this.gramsPerRation() * 100) / f.carbsPer100g, 1) : null;
+  protected rationGrams(alimento: Food): number | null {
+    return alimento.carbsPer100g > 0 ? round((this.gramsPerRation() * 100) / alimento.carbsPer100g, 1) : null;
   }
 
   /** Al editar «gramos por ración» se recalculan los hidratos por 100 g (que es lo que guarda el catálogo). */
-  protected setRationGrams(f: Food, value: number | null): void {
+  protected setRationGrams(alimento: Food, value: number | null): void {
     if (value === null || Number.isNaN(value) || value <= 0) return;
-    f.carbsPer100g = round((this.gramsPerRation() * 100) / value, 4);
+    alimento.carbsPer100g = round((this.gramsPerRation() * 100) / value, 4);
   }
 
-  protected rationsAtRef(f: Food): number {
-    const g = this.data.settings().gramsPerRation || 10;
-    return (f.carbsPer100g * this.refGrams()) / 100 / g;
+  protected rationsAtRef(alimento: Food): number {
+    const gramosPorRacion = this.data.settings().gramsPerRation || 10;
+    return (alimento.carbsPer100g * this.refGrams()) / 100 / gramosPorRacion;
   }
 }

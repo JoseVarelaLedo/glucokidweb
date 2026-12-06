@@ -5,79 +5,79 @@
     días siguientes; los días ya registrados no se modifican.
   </p>
 
-  @for (inj of data.settings().injections; track inj.id; let i = $index) {
+  @for (administracion of data.settings().injections; track administracion.id; let indiceAdministracion = $index) {
     <div class="inj-row">
       <div class="field">
-        <label [attr.for]="'in-' + inj.id">Nombre</label>
-        <input [id]="'in-' + inj.id" type="text" [(ngModel)]="inj.name" />
+        <label [attr.for]="'in-' + administracion.id">Nombre</label>
+        <input [id]="'in-' + administracion.id" type="text" [(ngModel)]="administracion.name" />
       </div>
       <div class="field">
-        <label [attr.for]="'ik-' + inj.id">Tipo</label>
-        <select [id]="'ik-' + inj.id" [(ngModel)]="inj.kind">
+        <label [attr.for]="'ik-' + administracion.id">Tipo</label>
+        <select [id]="'ik-' + administracion.id" [(ngModel)]="administracion.kind">
           <option value="rapida">Rápida (con comida)</option>
           <option value="lenta">Lenta</option>
         </select>
       </div>
       <div class="field">
-        <label [attr.for]="'im-' + inj.id">Máx. unidades</label>
-        <input [id]="'im-' + inj.id" type="number" inputmode="numeric" min="1" max="100" step="1" [(ngModel)]="inj.maxUnits" />
+        <label [attr.for]="'im-' + administracion.id">Máx. unidades</label>
+        <input [id]="'im-' + administracion.id" type="number" inputmode="numeric" min="1" max="100" step="1" [(ngModel)]="administracion.maxUnits" />
       </div>
       <div class="field">
-        <label [attr.for]="'id-' + inj.id">Unidades por defecto</label>
-        <select [id]="'id-' + inj.id" [(ngModel)]="inj.defaultUnits">
+        <label [attr.for]="'id-' + administracion.id">Unidades por defecto</label>
+        <select [id]="'id-' + administracion.id" [(ngModel)]="administracion.defaultUnits">
           <option [ngValue]="null">Sin propuesta</option>
-          @for (u of defaultOptions(inj); track u) {
-            <option [ngValue]="u">{{ fmt(u) }} U</option>
+          @for (unidades of defaultOptions(administracion); track unidades) {
+            <option [ngValue]="unidades">{{ formatearNumero(unidades) }} U</option>
           }
         </select>
         <p class="muted small">Se propone al anotar la glucemia; en cada comida se puede cambiar.</p>
       </div>
-      @if (inj.kind === 'rapida') {
+      @if (administracion.kind === 'rapida') {
         <div class="field">
-          <label [attr.for]="'ph-' + inj.id">Raciones previstas · harinas</label>
-          <select [id]="'ph-' + inj.id" [ngModel]="planValue(inj, 'harinas')" (ngModelChange)="setPlan(inj, 'harinas', $event)">
+          <label [attr.for]="'ph-' + administracion.id">Raciones previstas · harinas</label>
+          <select [id]="'ph-' + administracion.id" [ngModel]="planValue(administracion, 'harinas')" (ngModelChange)="setPlan(administracion, 'harinas', $event)">
             <option [ngValue]="null">Sin previsión</option>
-            @for (n of planOptions; track n) {
-              <option [ngValue]="n">{{ fmt(n) }}</option>
+            @for (raciones of planOptions; track raciones) {
+              <option [ngValue]="raciones">{{ formatearNumero(raciones) }}</option>
             }
           </select>
           <p class="muted small">Hidratos que no provienen de la fruta ni de la verdura: pan, pasta, arroz, legumbres, patata…</p>
         </div>
         <div class="field">
-          <label [attr.for]="'pv-' + inj.id">Raciones previstas · verduras</label>
-          <select [id]="'pv-' + inj.id" [ngModel]="planValue(inj, 'verduras')" (ngModelChange)="setPlan(inj, 'verduras', $event)">
+          <label [attr.for]="'pv-' + administracion.id">Raciones previstas · verduras</label>
+          <select [id]="'pv-' + administracion.id" [ngModel]="planValue(administracion, 'verduras')" (ngModelChange)="setPlan(administracion, 'verduras', $event)">
             <option [ngValue]="null">Sin previsión</option>
-            @for (n of planOptions; track n) {
-              <option [ngValue]="n">{{ fmt(n) }}</option>
+            @for (raciones of planOptions; track raciones) {
+              <option [ngValue]="raciones">{{ formatearNumero(raciones) }}</option>
             }
           </select>
         </div>
         <div class="field">
-          <label [attr.for]="'pf-' + inj.id">Raciones previstas · fruta</label>
-          <select [id]="'pf-' + inj.id" [ngModel]="planValue(inj, 'fruta')" (ngModelChange)="setPlan(inj, 'fruta', $event)">
+          <label [attr.for]="'pf-' + administracion.id">Raciones previstas · fruta</label>
+          <select [id]="'pf-' + administracion.id" [ngModel]="planValue(administracion, 'fruta')" (ngModelChange)="setPlan(administracion, 'fruta', $event)">
             <option [ngValue]="null">Sin previsión</option>
-            @for (n of planOptions; track n) {
-              <option [ngValue]="n">{{ fmt(n) }}</option>
+            @for (raciones of planOptions; track raciones) {
+              <option [ngValue]="raciones">{{ formatearNumero(raciones) }}</option>
             }
           </select>
           <p class="muted small">Se muestran como leyenda en el registro de esta comida, antes de anotar los alimentos.</p>
         </div>
       }
-      <label class="check" [attr.for]="'io-' + inj.id">
-        <input [id]="'io-' + inj.id" type="checkbox" [(ngModel)]="inj.optional" />
+      <label class="check" [attr.for]="'io-' + administracion.id">
+        <input [id]="'io-' + administracion.id" type="checkbox" [(ngModel)]="administracion.optional" />
         Comida opcional (no cuenta como pendiente)
       </label>
       <div class="inj-actions">
-        <button type="button" class="icon-btn" (click)="move(i, -1)" [disabled]="i === 0" aria-label="Subir">↑</button>
-        <button type="button" class="icon-btn" (click)="move(i, 1)" [disabled]="i === data.settings().injections.length - 1" aria-label="Bajar">↓</button>
-        <button type="button" class="icon-btn danger" (click)="removeInjection(i)" [disabled]="data.settings().injections.length <= 1" aria-label="Quitar">×</button>
+        <button type="button" class="icon-btn" (click)="move(indiceAdministracion, -1)" [disabled]="indiceAdministracion === 0" aria-label="Subir">↑</button>
+        <button type="button" class="icon-btn" (click)="move(indiceAdministracion, 1)" [disabled]="indiceAdministracion === data.settings().injections.length - 1" aria-label="Bajar">↓</button>
+        <button type="button" class="icon-btn danger" (click)="removeInjection(indiceAdministracion)" [disabled]="data.settings().injections.length <= 1" aria-label="Quitar">×</button>
       </div>
     </div>
   }
-  @if (dayPlan(); as dp) {
+  @if (dayPlan(); as planDia) {
     <p class="muted small">
-      Raciones de hidratos previstas al día (sin verduras): <strong>{{ fmt(dp.rations) }}</strong> (≈ {{ fmt(dp.grams, 0) }} g de hidratos)
-      @if (carbReference(); as ref) { · referencia por calorías: ≈ {{ fmt(ref, 0) }} g }
+      Raciones de hidratos previstas al día (sin verduras): <strong>{{ formatearNumero(planDia.rations) }}</strong> (≈ {{ formatearNumero(planDia.grams, 0) }} g de hidratos)
+      @if (carbReference(); as referencia) { · referencia por calorías: ≈ {{ formatearNumero(referencia, 0) }} g }
     </p>
   }
   <button type="button" class="btn ghost" (click)="addInjection()">+ Añadir administración</button>
@@ -105,64 +105,64 @@
     </div>
   </div>
   <p class="muted">
-    Ahora: 1 ración = {{ fmt(data.settings().gramsPerRation) }} g de hidratos = {{ fmt(data.settings().unitsPerRation) }} U de rápida.
+    Ahora: 1 ración = {{ formatearNumero(data.settings().gramsPerRation) }} g de hidratos = {{ formatearNumero(data.settings().unitsPerRation) }} U de rápida.
   </p>
-  @if (observed(); as o) {
+  @if (observed(); as observado) {
     <div class="observed" aria-label="Relación observada">
       <h3 class="obs-title">Lo que se ha puesto en la práctica</h3>
       <p class="muted small">Según lo anotado en los últimos {{ obsDays }} días (unidades ÷ raciones de cada comida, mediana). Es solo una referencia: no se aplica a ningún cálculo.</p>
-      @if (!o.meals.length) {
+      @if (!observado.meals.length) {
         <p class="muted">Todavía no hay comidas con unidades y raciones anotadas en este periodo.</p>
       } @else {
         <table class="lines rep-table">
           <caption class="sr-only">Unidades de rápida por ración según lo anotado</caption>
           <thead><tr><th scope="col">Comida</th><th scope="col">U por ración</th><th scope="col">Raciones por U</th><th scope="col">Comidas</th></tr></thead>
           <tbody>
-            @for (m of o.meals; track m.id) {
+            @for (comida of observado.meals; track comida.id) {
               <tr>
-                <th scope="row">{{ m.name }}</th>
-                @if (m.enough) {
-                  <td>{{ fmt(m.unitsPerRation, 2) }}</td><td>{{ fmt(m.rationsPerUnit, 1) }}</td><td>{{ m.n }}</td>
+                <th scope="row">{{ comida.name }}</th>
+                @if (comida.enough) {
+                  <td>{{ formatearNumero(comida.unitsPerRation, 2) }}</td><td>{{ formatearNumero(comida.rationsPerUnit, 1) }}</td><td>{{ comida.n }}</td>
                 } @else {
-                  <td colspan="3" class="muted">pocos datos ({{ m.n }}; hacen falta {{ obsMin }})</td>
+                  <td colspan="3" class="muted">pocos datos ({{ comida.n }}; hacen falta {{ obsMin }})</td>
                 }
               </tr>
             }
           </tbody>
         </table>
-        @if (o.global; as g) {
-          <p class="muted small">Todas las comidas juntas: ≈ {{ fmt(g.unitsPerRation, 2) }} U por ración (≈ {{ fmt(g.rationsPerUnit, 1) }} raciones por U), con {{ g.n }} comidas.</p>
+        @if (observado.global; as global) {
+          <p class="muted small">Todas las comidas juntas: ≈ {{ formatearNumero(global.unitsPerRation, 2) }} U por ración (≈ {{ formatearNumero(global.rationsPerUnit, 1) }} raciones por U), con {{ global.n }} comidas.</p>
         }
       }
-      @if (o.excludedHigh) {
+      @if (observado.excludedHigh) {
         <p class="muted small">
-          Se han dejado fuera {{ o.excludedHigh }} {{ o.excludedHigh === 1 ? 'comida' : 'comidas' }} con glucemia previa por encima de {{ obsMaxPre }} mg/dL, porque su dosis puede incluir una corrección.
+          Se han dejado fuera {{ observado.excludedHigh }} {{ observado.excludedHigh === 1 ? 'comida' : 'comidas' }} con glucemia previa por encima de {{ obsMaxPre }} mg/dL, porque su dosis puede incluir una corrección.
         </p>
       }
       <p class="muted small">La relación que se usa es la de «Unidades de rápida por ración» de arriba. Ajustadla con vuestro equipo médico; esta tabla solo ayuda a ver qué se está haciendo en cada comida.</p>
     </div>
   }
-  @if (fit(); as f) {
+  @if (fit(); as ajusteModelo) {
     <div class="observed" aria-label="Ajuste de la previsión">
       <h3 class="obs-title">Ajuste de la previsión con las curvas del sensor</h3>
-      @if (f.active) {
+      @if (ajusteModelo.active) {
         <p class="muted small">
-          Comparando lo previsto con lo que midió el sensor en {{ f.episodes }} comidas, la previsión usa el efecto de la insulina ×{{ fmt(f.b, 2) }} y el de los hidratos ×{{ fmt(f.a, 2) }}
-          respecto a lo que salen de estos Ajustes (error medio de {{ f.rmseBefore }} → {{ f.rmseAfter }} mg/dL). No cambia ningún valor de Ajustes ni ningún cálculo de dosis: solo la curva prevista.
+          Comparando lo previsto con lo que midió el sensor en {{ ajusteModelo.episodes }} comidas, la previsión usa el efecto de la insulina ×{{ formatearNumero(ajusteModelo.b, 2) }} y el de los hidratos ×{{ formatearNumero(ajusteModelo.a, 2) }}
+          respecto a lo que salen de estos Ajustes (error medio de {{ ajusteModelo.rmseBefore }} → {{ ajusteModelo.rmseAfter }} mg/dL). No cambia ningún valor de Ajustes ni ningún cálculo de dosis: solo la curva prevista.
         </p>
-        @if (f.slots) {
+        @if (ajusteModelo.slots) {
           <table class="lines rep-table">
             <caption class="sr-only">Ajuste por franja del día</caption>
             <thead><tr><th scope="col">Franja</th><th scope="col">Insulina</th><th scope="col">Hidratos</th><th scope="col">Comidas</th><th scope="col">Error</th></tr></thead>
             <tbody>
-              @for (sl of slots; track sl.id) {
-                @if (f.slots[sl.id]; as x) {
+              @for (franja of slots; track franja.id) {
+                @if (ajusteModelo.slots[franja.id]; as ajusteFranja) {
                   <tr>
-                    <th scope="row">{{ sl.label }}</th>
-                    @if (x.active) {
-                      <td>×{{ fmt(x.b, 2) }}</td><td>×{{ fmt(x.a, 2) }}</td><td>{{ x.episodes }}</td><td>{{ x.rmseBefore }} → {{ x.rmseAfter }}</td>
+                    <th scope="row">{{ franja.label }}</th>
+                    @if (ajusteFranja.active) {
+                      <td>×{{ formatearNumero(ajusteFranja.b, 2) }}</td><td>×{{ formatearNumero(ajusteFranja.a, 2) }}</td><td>{{ ajusteFranja.episodes }}</td><td>{{ ajusteFranja.rmseBefore }} → {{ ajusteFranja.rmseAfter }}</td>
                     } @else {
-                      <td colspan="3" class="muted">{{ x.episodes < 4 ? 'pocos datos (' + x.episodes + ' comidas; hacen falta 4)' : 'se usa el ajuste general (' + x.episodes + ' comidas)' }}</td><td class="muted">—</td>
+                      <td colspan="3" class="muted">{{ ajusteFranja.episodes < 4 ? 'pocos datos (' + ajusteFranja.episodes + ' comidas; hacen falta 4)' : 'se usa el ajuste general (' + ajusteFranja.episodes + ' comidas)' }}</td><td class="muted">—</td>
                     }
                   </tr>
                 }
@@ -171,12 +171,12 @@
           </table>
           <p class="muted small">Cada franja se ajusta por separado (la sensibilidad cambia a lo largo del día) solo si, al probarla con comidas que no usó para ajustarse, mejora al ajuste general.</p>
         }
-      } @else if (f.episodes < 5 || f.points < 25) {
+      } @else if (ajusteModelo.episodes < 5 || ajusteModelo.points < 25) {
         <p class="muted small">
-          Aún no se ha podido ajustar: hay {{ f.episodes }} comidas con curva del sensor y hacen falta 5 (importa el CSV del sensor y anota hora, dosis y raciones de las comidas). Mientras tanto la previsión usa solo los valores de Ajustes y se corrige con las lecturas del día.
+          Aún no se ha podido ajustar: hay {{ ajusteModelo.episodes }} comidas con curva del sensor y hacen falta 5 (importa el CSV del sensor y anota hora, dosis y raciones de las comidas). Mientras tanto la previsión usa solo los valores de Ajustes y se corrige con las lecturas del día.
         </p>
       } @else {
-        <p class="muted small">Con {{ f.episodes }} comidas con curva del sensor, los valores de Ajustes ya explican bien lo medido: la previsión no necesita corrección.</p>
+        <p class="muted small">Con {{ ajusteModelo.episodes }} comidas con curva del sensor, los valores de Ajustes ya explican bien lo medido: la previsión no necesita corrección.</p>
       }
     </div>
   }
@@ -199,8 +199,8 @@
       <input id="kpc" type="number" inputmode="numeric" min="10" max="80" step="1" [(ngModel)]="data.settings().carbPercent" />
     </div>
   </div>
-  @if (carbGramsPerDay(); as g) {
-    <p class="muted">≈ <strong>{{ fmt(g, 0) }} g</strong> de hidratos al día ≈ <strong>{{ fmt(rationsPerDay(), 1) }}</strong> raciones.</p>
+  @if (carbGramsPerDay(); as gramosDia) {
+    <p class="muted">≈ <strong>{{ formatearNumero(gramosDia, 0) }} g</strong> de hidratos al día ≈ <strong>{{ formatearNumero(rationsPerDay(), 1) }}</strong> raciones.</p>
   }
   <p class="muted small">El porcentaje es una referencia editable: confirmadlo con vuestro equipo de nutrición.</p>
 </section>
@@ -224,11 +224,11 @@
   <div class="field">
     <p class="muted small">Factor de sensibilidad = 1700 ÷ insulina diaria total (rápida + lenta).</p>
   </div>
-  <p class="muted">Total diario: <strong>{{ fmt(totalDaily(), 1) }} U</strong>
+  <p class="muted">Total diario: <strong>{{ formatearNumero(totalDaily(), 1) }} U</strong>
   </p>
-  <button type="button" class="btn" (click)="calcIsf()">Calcular factor de sensibilidad</button>
-  @if (isfMsg()) {
-    <p class="notice ok" role="status">{{ isfMsg() }}</p>
+  <button type="button" class="btn" (click)="calcularFactorSensibilidad()">Calcular factor de sensibilidad</button>
+  @if (mensajeFactorSensibilidad()) {
+    <p class="notice ok" role="status">{{ mensajeFactorSensibilidad() }}</p>
   }
   <div class="field">
     <label for="isf">Factor de sensibilidad actual (mg/dL por U)</label>
@@ -237,7 +237,7 @@
   <p class="muted small">Es una regla orientativa. Contrástalo con el equipo médico antes de usarlo para correcciones.</p>
 </section>
 
-@if (data.settings().model; as m) {
+@if (data.settings().model; as modelo) {
   <section class="card">
     <details>
       <summary><strong>Modelo predictivo (avanzado)</strong></summary>
@@ -247,19 +247,19 @@
       <div class="two-cols">
         <div class="field">
           <label for="m1">Duración de la insulina (min)</label>
-          <input id="m1" type="number" inputmode="numeric" min="120" max="480" step="15" [(ngModel)]="m.diaMin" />
+          <input id="m1" type="number" inputmode="numeric" min="120" max="480" step="15" [(ngModel)]="modelo.diaMin" />
         </div>
         <div class="field">
           <label for="m2">Pico de acción (min)</label>
-          <input id="m2" type="number" inputmode="numeric" min="30" max="180" step="5" [(ngModel)]="m.peakMin" />
+          <input id="m2" type="number" inputmode="numeric" min="30" max="180" step="5" [(ngModel)]="modelo.peakMin" />
         </div>
         <div class="field">
           <label for="m3">Absorción de hidratos (min)</label>
-          <input id="m3" type="number" inputmode="numeric" min="60" max="480" step="15" [(ngModel)]="m.carbMin" />
+          <input id="m3" type="number" inputmode="numeric" min="60" max="480" step="15" [(ngModel)]="modelo.carbMin" />
         </div>
         <div class="field">
           <label for="m4">Ídem con grasas/proteínas (min)</label>
-          <input id="m4" type="number" inputmode="numeric" min="60" max="600" step="15" [(ngModel)]="m.carbMinFat" />
+          <input id="m4" type="number" inputmode="numeric" min="60" max="600" step="15" [(ngModel)]="modelo.carbMinFat" />
         </div>
       </div>
       <button type="button" class="btn ghost small" (click)="resetModel()">Restaurar valores típicos</button>
@@ -296,22 +296,22 @@
     El interruptor vale para este dispositivo y este niño.
   </p>
   <label class="check">
-    <input type="checkbox" role="switch" [checked]="ai.enabled()" (change)="ai.setEnabled($any($event.target).checked)" />
+    <input type="checkbox" role="switch" [checked]="asistenteIa.enabled()" (change)="asistenteIa.setEnabled($any($event.target).checked)" />
     Activar la corrección con inteligencia artificial
   </label>
-  @if (ai.readiness(); as r) {
-    @if (r.ready) {
-      <p class="muted small">Hay datos suficientes: {{ r.episodes }} comidas con curva del sensor en {{ r.days }} días ({{ r.samples }} comparaciones).</p>
+  @if (asistenteIa.readiness(); as preparacion) {
+    @if (preparacion.ready) {
+      <p class="muted small">Hay datos suficientes: {{ preparacion.episodes }} comidas con curva del sensor en {{ preparacion.days }} días ({{ preparacion.samples }} comparaciones).</p>
     } @else {
-      <p class="muted small">Todavía no hay datos suficientes para que sea fiable: {{ r.missing.join('; ') }}.</p>
+      <p class="muted small">Todavía no hay datos suficientes para que sea fiable: {{ preparacion.missing.join('; ') }}.</p>
     }
   } @else {
     <p class="muted small">Se comprobará si hay datos suficientes cuando se cargue el historial (se carga al abrir un día o esta pantalla).</p>
   }
-  @if (ai.enabled() && ai.message()) {
-    <p class="muted small" [class.warn-text]="ai.status() === 'error' || ai.status() === 'rejected'" role="status">{{ ai.message() }}</p>
+  @if (asistenteIa.enabled() && asistenteIa.message()) {
+    <p class="muted small" [class.warn-text]="asistenteIa.status() === 'error' || asistenteIa.status() === 'rejected'" role="status">{{ asistenteIa.message() }}</p>
   }
-  @if (ai.status() === 'active') {
+  @if (asistenteIa.status() === 'active') {
     <p class="muted small">Es informativo: no sustituye al sensor, a la medición ni a la pauta del equipo médico.</p>
   }
 </section>

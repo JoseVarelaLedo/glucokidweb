@@ -6,71 +6,71 @@
     Los administradores ven los de todos.
   </p>
 
-  @for (u of users.list(); track u.uid) {
+  @for (usuario of users.list(); track usuario.uid) {
     <div class="user-row">
       <div>
-        <strong>{{ u.name }}</strong>
-        <span class="chip" [class.ok]="u.role === 'admin'">{{ u.role === 'admin' ? 'Administrador' : 'Usuario' }}</span>
-        @if (!u.active) {
+        <strong>{{ usuario.name }}</strong>
+        <span class="chip" [class.ok]="usuario.role === 'admin'">{{ usuario.role === 'admin' ? 'Administrador' : 'Usuario' }}</span>
+        @if (!usuario.active) {
           <span class="chip warn">Desactivado</span>
         }
-        @if (!isCaregiver(u)) {
-          <span class="chip">Niño: {{ users.kidLabel(u) }}{{ dependents(u) ? ' · ' + dependents(u) + ' cuidadores' : '' }}</span>
+        @if (!isCaregiver(usuario)) {
+          <span class="chip">Niño: {{ users.kidLabel(usuario) }}{{ dependents(usuario) ? ' · ' + dependents(usuario) + ' cuidadores' : '' }}</span>
         } @else {
-          <span class="chip">Cuida de {{ kidNames(u) }}</span>
+          <span class="chip">Cuida de {{ kidNames(usuario) }}</span>
         }
-        <div class="muted small">{{ u.email }}</div>
+        <div class="muted small">{{ usuario.email }}</div>
       </div>
 
       <div class="user-names">
         <div class="field">
-          <label [attr.for]="'un-' + u.uid">Nombre de la persona</label>
-          <input [id]="'un-' + u.uid" type="text" maxlength="80" [value]="u.name" (change)="rename(u, $any($event.target).value)" />
+          <label [attr.for]="'un-' + usuario.uid">Nombre de la persona</label>
+          <input [id]="'un-' + usuario.uid" type="text" maxlength="80" [value]="usuario.name" (change)="rename(usuario, $any($event.target).value)" />
         </div>
-        @if (!isCaregiver(u)) {
+        @if (!isCaregiver(usuario)) {
           <div class="field">
-            <label [attr.for]="'kn-' + u.uid">Nombre del niño</label>
+            <label [attr.for]="'kn-' + usuario.uid">Nombre del niño</label>
             <input
-              [id]="'kn-' + u.uid"
+              [id]="'kn-' + usuario.uid"
               type="text"
               maxlength="60"
               placeholder="p. ej. Ana"
-              [value]="u.kidName || ''"
-              (change)="update(u, { kidName: $any($event.target).value.trim() })"
+              [value]="usuario.kidName || ''"
+              (change)="update(usuario, { kidName: $any($event.target).value.trim() })"
             />
-            @if (!u.kidName) {
-              <p class="muted small">Sin nombre de niño se muestra el de la cuenta ({{ u.name }}). Ponlo para que los demás identifiquen al niño.</p>
+            @if (!usuario.kidName) {
+              <p class="muted small">Sin nombre de niño se muestra el de la cuenta ({{ usuario.name }}). Ponlo para que los demás identifiquen al niño.</p>
             }
           </div>
         }
       </div>
 
-      <fieldset class="user-kids" [disabled]="u.uid === auth.uid() || dependents(u) > 0">
+      <fieldset class="user-kids" [disabled]="usuario.uid === auth.uid() || dependents(usuario) > 0">
         <legend>Niños a los que accede</legend>
-        @for (s of otherSpaces(u); track s.uid) {
+        @for (espacio of otherSpaces(usuario); track espacio.uid) {
           <label>
-            <input type="checkbox" [checked]="hasKid(u, s.uid)" (change)="toggleKid(u, s.uid, $any($event.target).checked)" />
-            {{ users.kidLabel(s) }}
+            <input type="checkbox" [checked]="hasKid(usuario, espacio.uid)" (change)="toggleKid(usuario, espacio.uid, $any($event.target).checked)" />
+            {{ users.kidLabel(espacio) }}
           </label>
         } @empty {
           <span class="muted small">No hay otros niños.</span>
         }
         <span class="muted small">
-          @if (dependents(u) > 0) { Otras cuentas usan sus datos: no puede acceder a otros niños. }
-          @else if (!isCaregiver(u)) { Sin marcar: es un niño con datos propios. }
+          @if (dependents(usuario) > 0) { Otras cuentas usan sus datos: no puede acceder a otros niños. }
+          @else if (!isCaregiver(usuario)) { Sin marcar: es un niño con datos propios. }
           @else { Puedes marcar varios (p. ej. unos abuelos con varios nietos). }
         </span>
       </fieldset>
 
       <div class="actions">
-        <button type="button" class="btn small" (click)="view(u)">Ver sus datos</button>
-        <button type="button" class="btn small ghost" (click)="reset(u)">Restablecer contraseña</button>
-        @if (u.uid !== auth.uid()) {
-          <button type="button" class="btn small ghost" (click)="update(u, { role: u.role === 'admin' ? 'user' : 'admin' })">
-            {{ u.role === 'admin' ? 'Quitar admin' : 'Hacer admin' }}
+        <button type="button" class="btn small" (click)="view(usuario)">Ver sus datos</button>
+        <button type="button" class="btn small ghost" (click)="reset(usuario)">Restablecer contraseña</button>
+        @if (usuario.uid !== auth.uid()) {
+          <button type="button" class="btn small ghost" (click)="update(usuario, { role: usuario.role === 'admin' ? 'user' : 'admin' })">
+            {{ usuario.role === 'admin' ? 'Quitar admin' : 'Hacer admin' }}
           </button>
-          <button type="button" class="btn small ghost" (click)="update(u, { active: !u.active })">
-            {{ u.active ? 'Desactivar' : 'Activar' }}
+          <button type="button" class="btn small ghost" (click)="update(usuario, { active: !usuario.active })">
+            {{ usuario.active ? 'Desactivar' : 'Activar' }}
           </button>
         }
       </div>
@@ -89,8 +89,8 @@
   <div class="field">
     <label for="iv-space">Niño</label>
     <select id="iv-space" [(ngModel)]="invSpace">
-      @for (s of users.spaces(); track s.uid) {
-        <option [value]="s.uid">{{ users.kidLabel(s) }}</option>
+      @for (espacio of users.spaces(); track espacio.uid) {
+        <option [value]="espacio.uid">{{ users.kidLabel(espacio) }}</option>
       }
     </select>
   </div>
@@ -117,15 +117,15 @@
     {{ invBusy() ? 'Creando…' : 'Crear invitación' }}
   </button>
 
-  @if (justCreated(); as c) {
+  @if (justCreated(); as creada) {
     <div class="invite-new">
       <p><strong>Invitación creada.</strong> Envía este enlace a la persona invitada:</p>
-      <input type="text" readonly class="mono" aria-label="Enlace de invitación" [value]="link(c)" (focus)="$any($event.target).select()" />
+      <input type="text" readonly class="mono" aria-label="Enlace de invitación" [value]="link(creada)" (focus)="$any($event.target).select()" />
       <div class="inline">
-        <button type="button" class="btn small" (click)="copy(c)">Copiar enlace</button>
-        <a class="btn small ghost" [href]="whatsapp(c)" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+        <button type="button" class="btn small" (click)="copy(creada)">Copiar enlace</button>
+        <a class="btn small ghost" [href]="whatsapp(creada)" target="_blank" rel="noopener noreferrer">WhatsApp</a>
         @if (canShare) {
-          <button type="button" class="btn small ghost" (click)="share(c)">Compartir…</button>
+          <button type="button" class="btn small ghost" (click)="share(creada)">Compartir…</button>
         }
       </div>
     </div>
@@ -133,21 +133,21 @@
 
   @if (invites.list().length) {
     <h3>Invitaciones pendientes</h3>
-    @for (i of invites.list(); track i.code) {
+    @for (invitacion of invites.list(); track invitacion.code) {
       <div class="user-row">
         <div>
-          <strong>{{ i.label || 'Sin nombre' }}</strong>
-          <span class="chip">{{ i.spaceName }}</span>
-          @if (expired(i)) {
+          <strong>{{ invitacion.label || 'Sin nombre' }}</strong>
+          <span class="chip">{{ invitacion.spaceName }}</span>
+          @if (expired(invitacion)) {
             <span class="chip warn">Caducada</span>
           }
-          <div class="muted small">{{ expired(i) ? 'Caducó' : 'Caduca' }} el {{ when(i.expiresAt) }} · creada por {{ i.createdByName }}</div>
+          <div class="muted small">{{ expired(invitacion) ? 'Caducó' : 'Caduca' }} el {{ when(invitacion.expiresAt) }} · creada por {{ invitacion.createdByName }}</div>
         </div>
         <div class="actions">
-          @if (!expired(i)) {
-            <button type="button" class="btn small ghost" (click)="copy(i)">Copiar enlace</button>
+          @if (!expired(invitacion)) {
+            <button type="button" class="btn small ghost" (click)="copy(invitacion)">Copiar enlace</button>
           }
-          <button type="button" class="btn small ghost" (click)="revoke(i)">{{ expired(i) ? 'Borrar' : 'Anular' }}</button>
+          <button type="button" class="btn small ghost" (click)="revoke(invitacion)">{{ expired(invitacion) ? 'Borrar' : 'Anular' }}</button>
         </div>
       </div>
     }
@@ -173,8 +173,8 @@
     <label for="nu-share">Datos</label>
     <select id="nu-share" [(ngModel)]="shareWith">
       <option value="">Propios (es un niño nuevo)</option>
-      @for (s of users.spaces(); track s.uid) {
-        <option [value]="s.uid">Comparte los datos de {{ users.kidLabel(s) }}</option>
+      @for (espacio of users.spaces(); track espacio.uid) {
+        <option [value]="espacio.uid">Comparte los datos de {{ users.kidLabel(espacio) }}</option>
       }
     </select>
   </div>
@@ -191,11 +191,11 @@
       <option value="admin">Administrador (todos los datos)</option>
     </select>
   </div>
-  @if (err()) {
-    <p class="error" role="alert">{{ err() }}</p>
+  @if (mensajeError()) {
+    <p class="error" role="alert">{{ mensajeError() }}</p>
   }
-  @if (msg()) {
-    <p class="notice ok" role="status">{{ msg() }}</p>
+  @if (mensaje()) {
+    <p class="notice ok" role="status">{{ mensaje() }}</p>
   }
   <button type="button" class="btn primary" [disabled]="busy()" (click)="create()">{{ busy() ? 'Creando…' : 'Crear cuenta' }}</button>
 </section>

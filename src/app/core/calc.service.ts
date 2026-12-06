@@ -23,12 +23,12 @@ export class CalcService {
   readonly target = signal<number | null>(null);
 
   add(): void {
-    this.rows.update((r) => [...r, newCalcRow()]);
+    this.rows.update((filasActuales) => [...filasActuales, newCalcRow()]);
   }
 
   remove(id: string): void {
-    this.rows.update((r) => {
-      const next = r.filter((x) => x.id !== id);
+    this.rows.update((filasActuales) => {
+      const next = filasActuales.filter((fila) => fila.id !== id);
       return next.length ? next : [newCalcRow()];
     });
   }

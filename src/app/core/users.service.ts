@@ -10,35 +10,35 @@ export class UsersService {
   private readonly auth = inject(AuthService);
   readonly list = signal<UserProfile[]>([]);
   /** Cuentas que tienen datos propios (las demás comparten los de otra). */
-  readonly spaces = computed(() => this.list().filter((u) => !isCaregiver(u)));
+  readonly spaces = computed(() => this.list().filter((usuario) => !isCaregiver(usuario)));
   /** Cómo se llama el niño de un espacio: su «nombre de niño» o, si falta, el de la cuenta. */
-  kidLabel(p: UserProfile | undefined | null): string {
-    return p?.kidName?.trim() || p?.name || '—';
+  kidLabel(perfil: UserProfile | undefined | null): string {
+    return perfil?.kidName?.trim() || perfil?.name || '—';
   }
 
   /** Cuentas que acceden al niño `uid` (sin contarlo a él mismo). */
   caregiversOf(uid: string): UserProfile[] {
-    return this.list().filter((x) => x.uid !== uid && isCaregiver(x) && childrenOf(x).includes(uid));
+    return this.list().filter((usuario) => usuario.uid !== uid && isCaregiver(usuario) && childrenOf(usuario).includes(uid));
   }
 
   async load(): Promise<void> {
     const db = await getDb();
-    const fs = await import('firebase/firestore');
-    const snap = await fs.getDocs(fs.collection(db, 'users'));
-    const users = snap.docs.map((d) => {
-      const x = d.data();
+    const firestore = await import('firebase/firestore');
+    const consulta = await firestore.getDocs(firestore.collection(db, 'users'));
+    const users = consulta.docs.map((documento) => {
+      const datos = documento.data();
       return {
-        uid: d.id,
-        email: (x['email'] as string) ?? '',
-        name: (x['name'] as string) || (x['email'] as string) || d.id,
-        role: (x['role'] === 'admin' ? 'admin' : 'user') as Role,
-        active: x['active'] !== false,
-        dataUid: (x['dataUid'] as string) || '',
-        kidName: (x['kidName'] as string) || '',
-        dataUids: Array.isArray(x['dataUids']) ? (x['dataUids'] as unknown[]).filter((v): v is string => typeof v === 'string') : [],
+        uid: documento.id,
+        email: (datos['email'] as string) ?? '',
+        name: (datos['name'] as string) || (datos['email'] as string) || documento.id,
+        role: (datos['role'] === 'admin' ? 'admin' : 'user') as Role,
+        active: datos['active'] !== false,
+        dataUid: (datos['dataUid'] as string) || '',
+        kidName: (datos['kidName'] as string) || '',
+        dataUids: Array.isArray(datos['dataUids']) ? (datos['dataUids'] as unknown[]).filter((valor): valor is string => typeof valor === 'string') : [],
       } satisfies UserProfile;
     });
-    users.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    users.sort((primero, segundo) => primero.name.localeCompare(segundo.name, 'es'));
     this.list.set(users);
   }
 
@@ -48,17 +48,17 @@ export class UsersService {
     await this.load();
   }
 
-  async save(u: UserProfile): Promise<void> {
+  async save(perfil: UserProfile): Promise<void> {
     const db = await getDb();
-    const fs = await import('firebase/firestore');
-    await fs.setDoc(fs.doc(db, 'users', u.uid), {
-      email: u.email,
-      name: u.name,
-      role: u.role,
-      active: u.active,
-      dataUid: u.dataUid || '',
-      dataUids: u.dataUids ?? [],
-      kidName: u.kidName?.trim() || '',
+    const firestore = await import('firebase/firestore');
+    await firestore.setDoc(firestore.doc(db, 'users', perfil.uid), {
+      email: perfil.email,
+      name: perfil.name,
+      role: perfil.role,
+      active: perfil.active,
+      dataUid: perfil.dataUid || '',
+      dataUids: perfil.dataUids ?? [],
+      kidName: perfil.kidName?.trim() || '',
     });
   }
 }

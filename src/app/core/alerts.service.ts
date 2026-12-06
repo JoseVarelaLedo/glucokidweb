@@ -3,9 +3,9 @@ import { AuthService } from './auth.service';
 import { DataService } from './data.service';
 import { classify } from './glucose';
 import { AlertItem, DayRecord, Reading } from './models';
-import { toMin } from './predict';
+import { horaAMinutos } from './predict';
 import { PushService } from './push.service';
-import { nowTime, todayStr } from './util';
+import { nowTime, fechaDeHoy } from './util';
 
 const KEY_DISMISSED = 'glucokid:alerts-dismissed';
 const KEY_SOUND = 'glucokid:alerts-sound';
@@ -58,51 +58,51 @@ export class AlertsService {
     const dismissed = this.dismissedIds();
     const mine = this.auth.uid();
     const fresh: AlertItem[] = [];
-    for (const a of items) {
-      if (a.byUid === mine || this.seen.has(a.id) || dismissed.has(a.id)) continue;
-      this.seen.add(a.id);
-      fresh.push(a);
+    for (const aviso of items) {
+      if (aviso.byUid === mine || this.seen.has(aviso.id) || dismissed.has(aviso.id)) continue;
+      this.seen.add(aviso.id);
+      fresh.push(aviso);
     }
     if (!fresh.length) return;
-    this.list.update((l) => [...fresh, ...l].sort((x, y) => y.at - x.at));
+    this.list.update((avisosActuales) => [...fresh, ...avisosActuales].sort((primero, segundo) => segundo.at - primero.at));
     // Solo suena/vibra para avisos creados DESPUÉS de abrir la app; los anteriores solo aparecen en el banner
-    const live = fresh.filter((a) => a.at >= this.startedAt - 5000);
+    const live = fresh.filter((aviso) => aviso.at >= this.startedAt - 5000);
     if (live.length) void this.notify(live[0], live.length);
   }
 
   dismiss(id: string): void {
-    this.list.update((l) => l.filter((a) => a.id !== id));
-    const d = this.dismissedIds();
-    d.add(id);
-    this.write(KEY_DISMISSED, JSON.stringify([...d].slice(-200)));
+    this.list.update((avisosActuales) => avisosActuales.filter((aviso) => aviso.id !== id));
+    const descartados = this.dismissedIds();
+    descartados.add(id);
+    this.write(KEY_DISMISSED, JSON.stringify([...descartados].slice(-200)));
   }
 
   dismissAll(): void {
-    for (const a of [...this.list()]) this.dismiss(a.id);
+    for (const aviso of [...this.list()]) this.dismiss(aviso.id);
   }
 
-  text(a: AlertItem): string {
-    const what = a.kind === 'hipo' ? 'hipoglucemia' : 'hiperglucemia';
-    return `${a.byName} ha registrado ${a.value} mg/dL (${what}) a las ${a.time}.`;
+  text(aviso: AlertItem): string {
+    const what = aviso.kind === 'hipo' ? 'hipoglucemia' : 'hiperglucemia';
+    return `${aviso.byName} ha registrado ${aviso.value} mg/dL (${what}) a las ${aviso.time}.`;
   }
 
   /* ------------------------- aviso local ------------------------- */
 
-  private async notify(a: AlertItem, count: number): Promise<void> {
-    const body = count > 1 ? `${count} avisos nuevos. ${this.text(a)}` : this.text(a);
+  private async notify(aviso: AlertItem, count: number): Promise<void> {
+    const body = count > 1 ? `${count} avisos nuevos. ${this.text(aviso)}` : this.text(aviso);
     try {
       navigator.vibrate?.([300, 120, 300, 120, 500]);
     } catch {
       /* sin vibración */
     }
-    if (this.sound()) this.beep(a.kind === 'hipo');
+    if (this.sound()) this.beep(aviso.kind === 'hipo');
     if (this.permission() === 'granted') {
       try {
-        const reg = await navigator.serviceWorker?.getRegistration();
-        const kid = this.auth.children().length > 1 ? this.auth.childName(this.data.viewUid() || this.auth.dataUid()) : '';
-        const title = (a.kind === 'hipo' ? '⚠ Hipoglucemia' : '⚠ Hiperglucemia') + (kid ? ` de ${kid}` : ' registrada');
-        if (reg) await reg.showNotification(title, { body, tag: a.id, requireInteraction: true });
-        else new Notification(title, { body, tag: a.id });
+        const registroServiceWorker = await navigator.serviceWorker?.getRegistration();
+        const nombreNino = this.auth.children().length > 1 ? this.auth.childName(this.data.viewUid() || this.auth.dataUid()) : '';
+        const title = (aviso.kind === 'hipo' ? '⚠ Hipoglucemia' : '⚠ Hiperglucemia') + (nombreNino ? ` de ${nombreNino}` : ' registrada');
+        if (registroServiceWorker) await registroServiceWorker.showNotification(title, { body, tag: aviso.id, requireInteraction: true });
+        else new Notification(title, { body, tag: aviso.id });
       } catch {
         /* algunos navegadores no permiten notificaciones desde la página */
       }
@@ -112,29 +112,29 @@ export class AlertsService {
   private beep(urgent: boolean): void {
     try {
       this.audio ??= new AudioContext();
-      const ctx = this.audio;
+      const contextoAudio = this.audio;
       const tones = urgent ? [880, 660, 880, 660] : [660, 880];
-      tones.forEach((f, i) => {
-        const o = ctx.createOscillator();
-        const g = ctx.createGain();
-        o.frequency.value = f;
-        o.type = 'sine';
-        g.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.22);
-        g.gain.exponentialRampToValueAtTime(0.35, ctx.currentTime + i * 0.22 + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.22 + 0.2);
-        o.connect(g).connect(ctx.destination);
-        o.start(ctx.currentTime + i * 0.22);
-        o.stop(ctx.currentTime + i * 0.22 + 0.21);
+      tones.forEach((frecuencia, indiceTono) => {
+        const oscilador = contextoAudio.createOscillator();
+        const ganancia = contextoAudio.createGain();
+        oscilador.frequency.value = frecuencia;
+        oscilador.type = 'sine';
+        ganancia.gain.setValueAtTime(0.0001, contextoAudio.currentTime + indiceTono * 0.22);
+        ganancia.gain.exponentialRampToValueAtTime(0.35, contextoAudio.currentTime + indiceTono * 0.22 + 0.02);
+        ganancia.gain.exponentialRampToValueAtTime(0.0001, contextoAudio.currentTime + indiceTono * 0.22 + 0.2);
+        oscilador.connect(ganancia).connect(contextoAudio.destination);
+        oscilador.start(contextoAudio.currentTime + indiceTono * 0.22);
+        oscilador.stop(contextoAudio.currentTime + indiceTono * 0.22 + 0.21);
       });
     } catch {
       /* el navegador bloquea el audio hasta que haya una interacción */
     }
   }
 
-  setSound(on: boolean): void {
-    this.sound.set(on);
-    this.write(KEY_SOUND, on ? '1' : '0');
-    if (on) this.beep(false); // vista previa (además desbloquea el audio del navegador)
+  setSound(activado: boolean): void {
+    this.sound.set(activado);
+    this.write(KEY_SOUND, activado ? '1' : '0');
+    if (activado) this.beep(false); // vista previa (además desbloquea el audio del navegador)
   }
 
   /** Pide permiso para notificaciones del navegador y registra el service worker mínimo. */
@@ -155,49 +155,49 @@ export class AlertsService {
 
   private readings(day: DayRecord): Array<{ key: string; r: Reading }> {
     const out: Array<{ key: string; r: Reading }> = [];
-    for (const m of day.meals) {
-      out.push({ key: `b:${m.injectionId}`, r: m.before }, { key: `a:${m.injectionId}`, r: m.after });
+    for (const comida of day.meals) {
+      out.push({ key: `b:${comida.injectionId}`, r: comida.before }, { key: `a:${comida.injectionId}`, r: comida.after });
     }
-    for (const x of day.extras) out.push({ key: `x:${x.id}`, r: x });
-    for (const a of day.activities) {
-      out.push({ key: `ab:${a.id}`, r: { ...a.before, time: a.start } }, { key: `aa:${a.id}`, r: { ...a.after, time: a.end } });
+    for (const medicionExtra of day.extras) out.push({ key: `x:${medicionExtra.id}`, r: medicionExtra });
+    for (const actividad of day.activities) {
+      out.push({ key: `ab:${actividad.id}`, r: { ...actividad.before, time: actividad.start } }, { key: `aa:${actividad.id}`, r: { ...actividad.after, time: actividad.end } });
     }
     return out;
   }
 
   private flagged(day: DayRecord): Array<{ id: string; kind: 'hipo' | 'hiper'; r: Reading }> {
     const out: Array<{ id: string; kind: 'hipo' | 'hiper'; r: Reading }> = [];
-    for (const { key, r } of this.readings(day)) {
-      if (r.value === null || r.value === undefined) continue;
-      const c = classify(r.value, r.arrow);
-      if (c?.cls === 'hipo' || c?.cls === 'hiper') out.push({ id: `${key}:${r.value}`, kind: c.cls, r });
+    for (const { key, r: lectura } of this.readings(day)) {
+      if (lectura.value === null || lectura.value === undefined) continue;
+      const clasificacion = classify(lectura.value, lectura.arrow);
+      if (clasificacion?.cls === 'hipo' || clasificacion?.cls === 'hiper') out.push({ id: `${key}:${lectura.value}`, kind: clasificacion.cls, r: lectura });
     }
     return out;
   }
 
   /** Marca como "ya conocidas" las lecturas fuera de rango que ya tiene el día (al cargarlo o recibir cambios de otro). */
   baseline(day: DayRecord): void {
-    const set = this.known.get(day.date) ?? new Set<string>();
-    for (const f of this.flagged(day)) set.add(f.id);
-    this.known.set(day.date, set);
+    const conocidas = this.known.get(day.date) ?? new Set<string>();
+    for (const marcada of this.flagged(day)) conocidas.add(marcada.id);
+    this.known.set(day.date, conocidas);
   }
 
   /** Tras guardar: avisa de lecturas NUEVAS en hipo/hiper (solo de hoy y de las últimas 3 horas). */
   async check(day: DayRecord): Promise<void> {
-    const set = this.known.get(day.date) ?? new Set<string>();
-    this.known.set(day.date, set);
-    const now = toMin(nowTime());
-    for (const f of this.flagged(day)) {
-      if (set.has(f.id)) continue;
-      set.add(f.id);
-      const t = toMin(f.r.time);
-      if (day.date !== todayStr() || t === null || now === null || now - t > FRESH_READING_MIN || t - now > 15) continue;
+    const conocidas = this.known.get(day.date) ?? new Set<string>();
+    this.known.set(day.date, conocidas);
+    const ahora = horaAMinutos(nowTime());
+    for (const marcada of this.flagged(day)) {
+      if (conocidas.has(marcada.id)) continue;
+      conocidas.add(marcada.id);
+      const minutoLectura = horaAMinutos(marcada.r.time);
+      if (day.date !== fechaDeHoy() || minutoLectura === null || ahora === null || ahora - minutoLectura > FRESH_READING_MIN || minutoLectura - ahora > 15) continue;
       const alert: AlertItem = {
-        id: `${day.date}_${f.id}`.replace(/[^A-Za-z0-9_:.-]/g, '-'),
-        kind: f.kind,
-        value: f.r.value as number,
-        arrow: f.r.arrow,
-        time: f.r.time,
+        id: `${day.date}_${marcada.id}`.replace(/[^A-Za-z0-9_:.-]/g, '-'),
+        kind: marcada.kind,
+        value: marcada.r.value as number,
+        arrow: marcada.r.arrow,
+        time: marcada.r.time,
         date: day.date,
         byUid: this.auth.uid(),
         byName: this.auth.name(),
@@ -222,16 +222,16 @@ export class AlertsService {
       return new Set();
     }
   }
-  private read(k: string, d: string): string {
+  private read(clave: string, valorPorDefecto: string): string {
     try {
-      return localStorage.getItem(k) ?? d;
+      return localStorage.getItem(clave) ?? valorPorDefecto;
     } catch {
-      return d;
+      return valorPorDefecto;
     }
   }
-  private write(k: string, v: string): void {
+  private write(clave: string, valor: string): void {
     try {
-      localStorage.setItem(k, v);
+      localStorage.setItem(clave, valor);
     } catch {
       /* sin almacenamiento */
     }

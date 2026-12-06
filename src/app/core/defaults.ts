@@ -7,8 +7,8 @@ export function emptyReading(): Reading {
 export const SETTINGS_VERSION = 2;
 
 /** Total de raciones previstas de una comida (harinas + verduras + fruta). */
-export function planTotal(p?: RationPlan | null): number {
-  return (p?.harinas ?? 0) + (p?.verduras ?? 0) + (p?.fruta ?? 0);
+export function planTotal(plan?: RationPlan | null): number {
+  return (plan?.harinas ?? 0) + (plan?.verduras ?? 0) + (plan?.fruta ?? 0);
 }
 
 export function makeDefaultModel(): PredictModel {
@@ -44,31 +44,31 @@ export function makeDefaultSettings(): Settings {
  *  - v2: añade "Media mañana" (opcional) tras el desayuno y los campos nuevos.
  * Devuelve true si ha cambiado algo (para guardarlos).
  */
-export function migrateSettings(s: Settings): boolean {
+export function migrateSettings(ajustes: Settings): boolean {
   let changed = false;
-  const def = makeDefaultSettings();
-  if ((s.version ?? 1) < 2) {
-    if (!s.injections.some((i) => i.id === 'mediamanana')) {
-      const at = s.injections.findIndex((i) => i.id === 'desayuno');
-      const pos = at >= 0 ? at + 1 : Math.min(1, s.injections.length);
-      s.injections.splice(pos, 0, { id: 'mediamanana', name: 'Media mañana', kind: 'rapida', maxUnits: 20, optional: true });
+  const ajustesPorDefecto = makeDefaultSettings();
+  if ((ajustes.version ?? 1) < 2) {
+    if (!ajustes.injections.some((inyeccion) => inyeccion.id === 'mediamanana')) {
+      const indiceDesayuno = ajustes.injections.findIndex((inyeccion) => inyeccion.id === 'desayuno');
+      const posicionNueva = indiceDesayuno >= 0 ? indiceDesayuno + 1 : Math.min(1, ajustes.injections.length);
+      ajustes.injections.splice(posicionNueva, 0, { id: 'mediamanana', name: 'Media mañana', kind: 'rapida', maxUnits: 20, optional: true });
     }
-    s.version = 2;
+    ajustes.version = 2;
     changed = true;
   }
-  for (const k of ['dailyCalories', 'carbPercent', 'dailyRapid', 'dailyLenta', 'isf', 'targetGlucose'] as const) {
-    if (s[k] === undefined) {
-      (s as unknown as Record<string, unknown>)[k] = def[k];
+  for (const campo of ['dailyCalories', 'carbPercent', 'dailyRapid', 'dailyLenta', 'isf', 'targetGlucose'] as const) {
+    if (ajustes[campo] === undefined) {
+      (ajustes as unknown as Record<string, unknown>)[campo] = ajustesPorDefecto[campo];
       changed = true;
     }
   }
   // Ya no hay elección de regla: el factor de sensibilidad usa siempre la constante 1700
-  if ('isfRule' in (s as object)) {
-    delete (s as { isfRule?: number }).isfRule;
+  if ('isfRule' in (ajustes as object)) {
+    delete (ajustes as { isfRule?: number }).isfRule;
     changed = true;
   }
-  if (!s.model) {
-    s.model = makeDefaultModel();
+  if (!ajustes.model) {
+    ajustes.model = makeDefaultModel();
     changed = true;
   }
   return changed;
@@ -82,24 +82,24 @@ export function migrateSettings(s: Settings): boolean {
 export const PRE_ID = 'pre';
 
 export function normalizeExtras(day: DayRecord): void {
-  for (const x of day.extras) {
-    const idx = day.meals.findIndex((m) => m.injectionId === x.afterInjectionId);
-    if (idx < 0 || day.meals[idx].kind !== 'lenta') continue;
-    for (let j = idx - 1; j >= 0; j--) {
-      if (day.meals[j].kind === 'rapida') {
-        x.afterInjectionId = day.meals[j].injectionId;
+  for (const medicionExtra of day.extras) {
+    const indiceComida = day.meals.findIndex((comida) => comida.injectionId === medicionExtra.afterInjectionId);
+    if (indiceComida < 0 || day.meals[indiceComida].kind !== 'lenta') continue;
+    for (let indiceAnterior = indiceComida - 1; indiceAnterior >= 0; indiceAnterior--) {
+      if (day.meals[indiceAnterior].kind === 'rapida') {
+        medicionExtra.afterInjectionId = day.meals[indiceAnterior].injectionId;
         break;
       }
     }
   }
 }
 
-export function newMeal(inj: InjectionDef): Meal {
+export function newMeal(inyeccion: InjectionDef): Meal {
   return {
-    injectionId: inj.id,
-    name: inj.name,
-    kind: inj.kind,
-    optional: !!inj.optional,
+    injectionId: inyeccion.id,
+    name: inyeccion.name,
+    kind: inyeccion.kind,
+    optional: !!inyeccion.optional,
     before: { ...emptyReading(), units: null },
     foodTime: '',
     items: [],
@@ -107,32 +107,32 @@ export function newMeal(inj: InjectionDef): Meal {
   };
 }
 
-export function newDay(date: string, s: Settings): DayRecord {
-  return { date, meals: s.injections.map(newMeal), extras: [], activities: [] };
+export function newDay(date: string, ajustes: Settings): DayRecord {
+  return { date, meals: ajustes.injections.map(newMeal), extras: [], activities: [] };
 }
 
 /**
  * Para hoy y días futuros, alinea el día con la configuración actual
  * (nuevas administraciones, nombres). Los días pasados no se tocan.
  */
-export function syncDay(day: DayRecord, s: Settings, today: string): DayRecord {
+export function syncDay(day: DayRecord, ajustes: Settings, today: string): DayRecord {
   if (day.date < today) return day;
-  for (const inj of s.injections) {
-    const m = day.meals.find((x) => x.injectionId === inj.id);
-    if (!m) {
-      day.meals.push(newMeal(inj));
+  for (const inyeccion of ajustes.injections) {
+    const comida = day.meals.find((comidaDelDia) => comidaDelDia.injectionId === inyeccion.id);
+    if (!comida) {
+      day.meals.push(newMeal(inyeccion));
     } else {
-      m.name = inj.name;
-      m.kind = inj.kind;
-      m.optional = !!inj.optional;
+      comida.name = inyeccion.name;
+      comida.kind = inyeccion.kind;
+      comida.optional = !!inyeccion.optional;
     }
   }
   // Mismo orden que la pauta (las comidas que ya no existan quedan al final)
   const order = (id: string) => {
-    const i = s.injections.findIndex((x) => x.id === id);
-    return i < 0 ? 999 : i;
+    const posicion = ajustes.injections.findIndex((inyeccionPauta) => inyeccionPauta.id === id);
+    return posicion < 0 ? 999 : posicion;
   };
-  day.meals.sort((a, b) => order(a.injectionId) - order(b.injectionId));
+  day.meals.sort((primero, segundo) => order(primero.injectionId) - order(segundo.injectionId));
   return day;
 }
 
@@ -155,10 +155,10 @@ export const FOOD_GROUPS = [
 ] as const;
 
 // Mismo orden que FOOD_GROUPS. Algunas constantes aún no se usan en los alimentos por defecto, pero se dejan para cuando se añadan.
-const [AZ, BEB, CER, CHU, LEG, HOR, FRU, FRSEC, LAC, POS, PRO, REP, SAL, VER] = FOOD_GROUPS;
-void [AZ, BEB, CHU, FRSEC, POS, REP, SAL]; // evita el aviso de «variable sin usar»
+const [GRUPO_AZUCARES, GRUPO_BEBIDAS, GRUPO_CEREALES, GRUPO_CHUCHES, GRUPO_LEGUMBRES, GRUPO_HORTALIZAS, GRUPO_FRUTA, GRUPO_FRUTOS_SECOS, GRUPO_LACTEOS, GRUPO_POSTRES, GRUPO_PROTEINAS, GRUPO_REPOSTERIA, GRUPO_SALSAS, GRUPO_VERDURAS] = FOOD_GROUPS;
+void [GRUPO_AZUCARES, GRUPO_BEBIDAS, GRUPO_CHUCHES, GRUPO_FRUTOS_SECOS, GRUPO_POSTRES, GRUPO_REPOSTERIA, GRUPO_SALSAS]; // evita el aviso de «variable sin usar»
 
-const f = (id: string, name: string, group: string, carbsPer100g: number): Food => ({ id, name, group, carbsPer100g });
+const crearAlimento = (id: string, name: string, group: string, carbsPer100g: number): Food => ({ id, name, group, carbsPer100g });
 
 /**
  * Valores ORIENTATIVOS de hidratos de carbono por 100 g (alimento cocido/preparado
@@ -168,62 +168,62 @@ const f = (id: string, name: string, group: string, carbsPer100g: number): Food 
  */
 export function makeDefaultFoods(): Food[] {
   return [
-    f('pasta-cocida', 'Pasta cocida', CER, 25),
-    f('arroz-cocido', 'Arroz cocido', CER, 28),
-    f('cuscus-cocido', 'Cuscús cocido', CER, 23),
-    f('pan-blanco', 'Pan blanco', CER, 50),
-    f('pan-integral', 'Pan integral', CER, 43),
-    f('pan-molde', 'Pan de molde', CER, 49),
-    f('galletas-maria', 'Galletas tipo María', CER, 75),
-    f('copos-maiz', 'Copos de maíz (cereales)', CER, 84),
+    crearAlimento('pasta-cocida', 'Pasta cocida', GRUPO_CEREALES, 25),
+    crearAlimento('arroz-cocido', 'Arroz cocido', GRUPO_CEREALES, 28),
+    crearAlimento('cuscus-cocido', 'Cuscús cocido', GRUPO_CEREALES, 23),
+    crearAlimento('pan-blanco', 'Pan blanco', GRUPO_CEREALES, 50),
+    crearAlimento('pan-integral', 'Pan integral', GRUPO_CEREALES, 43),
+    crearAlimento('pan-molde', 'Pan de molde', GRUPO_CEREALES, 49),
+    crearAlimento('galletas-maria', 'Galletas tipo María', GRUPO_CEREALES, 75),
+    crearAlimento('copos-maiz', 'Copos de maíz (cereales)', GRUPO_CEREALES, 84),
 
-    f('lentejas-cocidas', 'Lentejas cocidas', LEG, 18),
-    f('garbanzos-cocidos', 'Garbanzos cocidos', LEG, 21),
-    f('alubias-cocidas', 'Alubias cocidas', LEG, 18),
-    f('guisantes-cocidos', 'Guisantes cocidos', LEG, 11),
+    crearAlimento('lentejas-cocidas', 'Lentejas cocidas', GRUPO_LEGUMBRES, 18),
+    crearAlimento('garbanzos-cocidos', 'Garbanzos cocidos', GRUPO_LEGUMBRES, 21),
+    crearAlimento('alubias-cocidas', 'Alubias cocidas', GRUPO_LEGUMBRES, 18),
+    crearAlimento('guisantes-cocidos', 'Guisantes cocidos', GRUPO_LEGUMBRES, 11),
 
-    f('patata-cocida', 'Patata cocida', HOR, 17),
-    f('patata-frita', 'Patatas fritas (caseras)', HOR, 33),
-    f('boniato-cocido', 'Boniato cocido', HOR, 20),
-    f('zanahoria-cocida', 'Zanahoria cocida', HOR, 7),
-    f('remolacha-cocida', 'Remolacha cocida', HOR, 9),
-    f('maiz-dulce', 'Maíz dulce', HOR, 17),
-    f('calabaza-cocida', 'Calabaza cocida', HOR, 6),
+    crearAlimento('patata-cocida', 'Patata cocida', GRUPO_HORTALIZAS, 17),
+    crearAlimento('patata-frita', 'Patatas fritas (caseras)', GRUPO_HORTALIZAS, 33),
+    crearAlimento('boniato-cocido', 'Boniato cocido', GRUPO_HORTALIZAS, 20),
+    crearAlimento('zanahoria-cocida', 'Zanahoria cocida', GRUPO_HORTALIZAS, 7),
+    crearAlimento('remolacha-cocida', 'Remolacha cocida', GRUPO_HORTALIZAS, 9),
+    crearAlimento('maiz-dulce', 'Maíz dulce', GRUPO_HORTALIZAS, 17),
+    crearAlimento('calabaza-cocida', 'Calabaza cocida', GRUPO_HORTALIZAS, 6),
 
-    f('manzana', 'Manzana', FRU, 12),
-    f('platano', 'Plátano', FRU, 21),
-    f('naranja', 'Naranja', FRU, 9),
-    f('mandarina', 'Mandarina', FRU, 10),
-    f('pera', 'Pera', FRU, 12),
-    f('melocoton', 'Melocotón', FRU, 9),
-    f('kiwi', 'Kiwi', FRU, 11),
-    f('uvas', 'Uvas', FRU, 16),
-    f('fresas', 'Fresas', FRU, 6),
-    f('sandia', 'Sandía', FRU, 7),
-    f('melon', 'Melón', FRU, 6),
+    crearAlimento('manzana', 'Manzana', GRUPO_FRUTA, 12),
+    crearAlimento('platano', 'Plátano', GRUPO_FRUTA, 21),
+    crearAlimento('naranja', 'Naranja', GRUPO_FRUTA, 9),
+    crearAlimento('mandarina', 'Mandarina', GRUPO_FRUTA, 10),
+    crearAlimento('pera', 'Pera', GRUPO_FRUTA, 12),
+    crearAlimento('melocoton', 'Melocotón', GRUPO_FRUTA, 9),
+    crearAlimento('kiwi', 'Kiwi', GRUPO_FRUTA, 11),
+    crearAlimento('uvas', 'Uvas', GRUPO_FRUTA, 16),
+    crearAlimento('fresas', 'Fresas', GRUPO_FRUTA, 6),
+    crearAlimento('sandia', 'Sandía', GRUPO_FRUTA, 7),
+    crearAlimento('melon', 'Melón', GRUPO_FRUTA, 6),
 
-    f('leche', 'Leche', LAC, 5),
-    f('yogur-natural', 'Yogur natural', LAC, 5),
-    f('yogur-azucarado', 'Yogur azucarado / de sabores', LAC, 14),
-    f('queso', 'Queso', LAC, 0),
+    crearAlimento('leche', 'Leche', GRUPO_LACTEOS, 5),
+    crearAlimento('yogur-natural', 'Yogur natural', GRUPO_LACTEOS, 5),
+    crearAlimento('yogur-azucarado', 'Yogur azucarado / de sabores', GRUPO_LACTEOS, 14),
+    crearAlimento('queso', 'Queso', GRUPO_LACTEOS, 0),
 
-    f('pollo', 'Pollo', PRO, 0),
-    f('ternera', 'Ternera', PRO, 0),
-    f('cerdo', 'Cerdo', PRO, 0),
-    f('pescado-blanco', 'Pescado blanco', PRO, 0),
-    f('salmon', 'Salmón', PRO, 0),
-    f('atun', 'Atún', PRO, 0),
-    f('huevo', 'Huevo', PRO, 0),
-    f('jamon-cocido', 'Jamón cocido', PRO, 0),
-    f('aceite-oliva', 'Aceite de oliva', PRO, 0),
+    crearAlimento('pollo', 'Pollo', GRUPO_PROTEINAS, 0),
+    crearAlimento('ternera', 'Ternera', GRUPO_PROTEINAS, 0),
+    crearAlimento('cerdo', 'Cerdo', GRUPO_PROTEINAS, 0),
+    crearAlimento('pescado-blanco', 'Pescado blanco', GRUPO_PROTEINAS, 0),
+    crearAlimento('salmon', 'Salmón', GRUPO_PROTEINAS, 0),
+    crearAlimento('atun', 'Atún', GRUPO_PROTEINAS, 0),
+    crearAlimento('huevo', 'Huevo', GRUPO_PROTEINAS, 0),
+    crearAlimento('jamon-cocido', 'Jamón cocido', GRUPO_PROTEINAS, 0),
+    crearAlimento('aceite-oliva', 'Aceite de oliva', GRUPO_PROTEINAS, 0),
 
-    f('brocoli', 'Brócoli', VER, 0),
-    f('judias-verdes', 'Judías verdes', VER, 0),
-    f('espinacas', 'Espinacas', VER, 0),
-    f('acelgas', 'Acelgas', VER, 0),
-    f('lechuga', 'Lechuga', VER, 0),
-    f('calabacin', 'Calabacín', VER, 0),
-    f('esparragos', 'Espárragos', VER, 0),
-    f('pepino', 'Pepino', VER, 0),
+    crearAlimento('brocoli', 'Brócoli', GRUPO_VERDURAS, 0),
+    crearAlimento('judias-verdes', 'Judías verdes', GRUPO_VERDURAS, 0),
+    crearAlimento('espinacas', 'Espinacas', GRUPO_VERDURAS, 0),
+    crearAlimento('acelgas', 'Acelgas', GRUPO_VERDURAS, 0),
+    crearAlimento('lechuga', 'Lechuga', GRUPO_VERDURAS, 0),
+    crearAlimento('calabacin', 'Calabacín', GRUPO_VERDURAS, 0),
+    crearAlimento('esparragos', 'Espárragos', GRUPO_VERDURAS, 0),
+    crearAlimento('pepino', 'Pepino', GRUPO_VERDURAS, 0),
   ];
 }

@@ -7,13 +7,13 @@
  * son orientativos, los objetivos de cada niño los fija su equipo médico.
  */
 import { median } from './calibration';
-import { HIGH, LOW } from './evolution';
+import { UMBRAL_HIPER, UMBRAL_HIPO } from './evolution';
 import { DayRecord } from './models';
 import { quantile } from './predictor-eval';
-import { addDays, strToDate } from './util';
+import { addDays, textoAFecha } from './util';
 
-export const VLOW = 54;
-export const VHIGH = 250;
+export const UMBRAL_HIPO_GRAVE = 54;
+export const UMBRAL_HIPER_GRAVE = 250;
 /** Un episodio de hipoglucemia dura al menos esto (min). */
 export const HYPO_MIN = 15;
 /** Lecturas mínimas por tramo de 30 min para dibujar su percentil en el AGP. */
@@ -35,46 +35,46 @@ interface P {
 }
 
 function dayNum(date: string): number {
-  const d = strToDate(date);
-  return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+  const fecha = textoAFecha(date);
+  return Math.round(Date.UTC(fecha.getFullYear(), fecha.getMonth(), fecha.getDate()) / 86400000);
 }
 
 /** Lecturas del sensor de los días entre `from` y `to` (incluidos), ordenadas. */
 export function sensorPoints(days: DayRecord[], from: string, to: string): P[] {
   const out: P[] = [];
-  for (const d of days) {
-    if (d.date < from || d.date > to || !Array.isArray(d.sensor)) continue;
-    const n = dayNum(d.date);
-    const s = d.sensor;
-    for (let i = 0; i + 1 < s.length; i += 2) {
-      const m = s[i];
-      const g = s[i + 1];
-      if (Number.isFinite(m) && Number.isFinite(g) && m >= 0 && m < 1440 && g > 0) out.push({ a: n * 1440 + m, m, g, date: d.date });
+  for (const dia of days) {
+    if (dia.date < from || dia.date > to || !Array.isArray(dia.sensor)) continue;
+    const numeroDia = dayNum(dia.date);
+    const serieSensor = dia.sensor;
+    for (let indice = 0; indice + 1 < serieSensor.length; indice += 2) {
+      const minutoDelDia = serieSensor[indice];
+      const glucosa = serieSensor[indice + 1];
+      if (Number.isFinite(minutoDelDia) && Number.isFinite(glucosa) && minutoDelDia >= 0 && minutoDelDia < 1440 && glucosa > 0) out.push({ a: numeroDia * 1440 + minutoDelDia, m: minutoDelDia, g: glucosa, date: dia.date });
     }
   }
-  return out.sort((x, y) => x.a - y.a);
+  return out.sort((primero, segundo) => primero.a - segundo.a);
 }
 
 /** Último día con lecturas del sensor (o null). */
 export function lastSensorDate(days: DayRecord[]): string | null {
   let best: string | null = null;
-  for (const d of days) if (Array.isArray(d.sensor) && d.sensor.length >= 2 && (!best || d.date > best)) best = d.date;
+  for (const dia of days) if (Array.isArray(dia.sensor) && dia.sensor.length >= 2 && (!best || dia.date > best)) best = dia.date;
   return best;
 }
 
 /** Intervalo habitual entre lecturas (min): el del propio archivo, redondeado a 1, 5, 10 o 15. */
-export function readingInterval(pts: P[]): number {
+export function readingInterval(puntos: P[]): number {
   const gaps: number[] = [];
-  for (let i = 1; i < pts.length; i++) {
-    const g = pts[i].a - pts[i - 1].a;
-    if (g > 0 && g <= 30) gaps.push(g);
+  for (let indice = 1; indice < puntos.length; indice++) {
+    const separacion = puntos[indice].a - puntos[indice - 1].a;
+    if (separacion > 0 && separacion <= 30) gaps.push(separacion);
   }
   if (!gaps.length) return 15;
-  const m = median(gaps);
-  return [1, 5, 10, 15].reduce((b, c) => (Math.abs(c - m) < Math.abs(b - m) ? c : b), 15);
+  const intervaloMediano = median(gaps);
+  return [1, 5, 10, 15].reduce((mejor, candidato) => (Math.abs(candidato - intervaloMediano) < Math.abs(mejor - intervaloMediano) ? candidato : mejor), 15);
 }
 
-const pct = (k: number, n: number): number => (n ? (100 * k) / n : 0);
+const porcentaje = (cantidad: number, total: number): number => (total ? (100 * cantidad) / total : 0);
 
 export interface Tir {
   vlow: number; // < 54
@@ -111,46 +111,46 @@ export interface Summary {
 /** GMI (indicador de gestión de glucosa, %) a partir de la media en mg/dL. */
 export const gmiOf = (meanMgdl: number): number => 3.31 + 0.02392 * meanMgdl;
 
-function tirOf(gs: number[]): Tir {
-  const n = gs.length;
-  const c = (f: (g: number) => boolean) => gs.filter(f).length;
-  const vlow = pct(c((g) => g < VLOW), n);
-  const low = pct(c((g) => g >= VLOW && g < LOW), n);
-  const range = pct(c((g) => g >= LOW && g <= HIGH), n);
-  const high = pct(c((g) => g > HIGH && g <= VHIGH), n);
-  const vhigh = pct(c((g) => g > VHIGH), n);
-  return { vlow, low, range, high, vhigh, below: vlow + low, above: high + vhigh };
+function tirOf(glucosas: number[]): Tir {
+  const cantidadLecturas = glucosas.length;
+  const contar = (condicion: (glucosa: number) => boolean) => glucosas.filter(condicion).length;
+  const porcentajeHipoGrave = porcentaje(contar((glucosa) => glucosa < UMBRAL_HIPO_GRAVE), cantidadLecturas);
+  const porcentajeBajo = porcentaje(contar((glucosa) => glucosa >= UMBRAL_HIPO_GRAVE && glucosa < UMBRAL_HIPO), cantidadLecturas);
+  const porcentajeEnRango = porcentaje(contar((glucosa) => glucosa >= UMBRAL_HIPO && glucosa <= UMBRAL_HIPER), cantidadLecturas);
+  const porcentajeAlto = porcentaje(contar((glucosa) => glucosa > UMBRAL_HIPER && glucosa <= UMBRAL_HIPER_GRAVE), cantidadLecturas);
+  const porcentajeAltoGrave = porcentaje(contar((glucosa) => glucosa > UMBRAL_HIPER_GRAVE), cantidadLecturas);
+  return { vlow: porcentajeHipoGrave, low: porcentajeBajo, range: porcentajeEnRango, high: porcentajeAlto, vhigh: porcentajeAltoGrave, below: porcentajeHipoGrave + porcentajeBajo, above: porcentajeAlto + porcentajeAltoGrave };
 }
 
 /** Resumen de glucosa del periodo [from, to]; null si no hay lecturas. */
 export function summarize(days: DayRecord[], from: string, to: string): Summary | null {
-  const pts = sensorPoints(days, from, to);
-  if (!pts.length) return null;
-  const gs = pts.map((p) => p.g);
-  const interval = readingInterval(pts);
+  const puntos = sensorPoints(days, from, to);
+  if (!puntos.length) return null;
+  const glucosas = puntos.map((punto) => punto.g);
+  const interval = readingInterval(puntos);
   const nDays = dayNum(to) - dayNum(from) + 1;
   // el último día puede estar a medias (importado a media jornada): solo cuenta hasta su última lectura
-  const lastPt = pts[pts.length - 1];
-  const lastIsTo = lastPt.date === to;
-  const expected = (nDays - 1) * 1440 + (lastIsTo ? Math.min(1440, lastPt.m + interval) : 1440);
-  const coverage = Math.min(1, (pts.length * interval) / Math.max(interval, expected));
-  const mean = gs.reduce((a, b) => a + b, 0) / gs.length;
-  const sd = Math.sqrt(gs.reduce((a, b) => a + (b - mean) ** 2, 0) / gs.length);
+  const ultimoPunto = puntos[puntos.length - 1];
+  const lastIsTo = ultimoPunto.date === to;
+  const expected = (nDays - 1) * 1440 + (lastIsTo ? Math.min(1440, ultimoPunto.m + interval) : 1440);
+  const coverage = Math.min(1, (puntos.length * interval) / Math.max(interval, expected));
+  const mean = glucosas.reduce((acumulado, valor) => acumulado + valor, 0) / glucosas.length;
+  const desviacion = Math.sqrt(glucosas.reduce((acumulado, glucosa) => acumulado + (glucosa - mean) ** 2, 0) / glucosas.length);
   return {
     from,
     to,
     nDays,
-    daysWithData: new Set(pts.map((p) => p.date)).size,
-    readings: pts.length,
+    daysWithData: new Set(puntos.map((punto) => punto.date)).size,
+    readings: puntos.length,
     interval,
     coverage,
     mean,
-    sd,
-    cv: mean > 0 ? (100 * sd) / mean : 0,
+    sd: desviacion,
+    cv: mean > 0 ? (100 * desviacion) / mean : 0,
     gmi: gmiOf(mean),
-    min: Math.min(...gs),
-    max: Math.max(...gs),
-    tir: tirOf(gs),
+    min: Math.min(...glucosas),
+    max: Math.max(...glucosas),
+    tir: tirOf(glucosas),
     enough: coverage >= MIN_COVERAGE,
   };
 }
@@ -166,17 +166,17 @@ export interface Target {
   ok: boolean | null;
 }
 
-const f0 = (x: number): string => Math.round(x).toLocaleString('es-ES');
-const f1 = (x: number): string => x.toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const formatoEntero = (valor: number): string => Math.round(valor).toLocaleString('es-ES');
+const formatoUnDecimal = (valor: number): string => valor.toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-export function targets(s: Summary): Target[] {
+export function targets(resumen: Summary): Target[] {
   return [
-    { key: 'range', label: 'En rango (70–180)', value: `${f0(s.tir.range)} %`, goal: 'más del 70 %', ok: s.tir.range > 70 },
-    { key: 'below', label: 'Por debajo de 70', value: `${f1(s.tir.below)} %`, goal: 'menos del 4 %', ok: s.tir.below < 4 },
-    { key: 'vlow', label: 'Por debajo de 54', value: `${f1(s.tir.vlow)} %`, goal: 'menos del 1 %', ok: s.tir.vlow < 1 },
-    { key: 'above', label: 'Por encima de 180', value: `${f0(s.tir.above)} %`, goal: 'menos del 25 %', ok: s.tir.above < 25 },
-    { key: 'vhigh', label: 'Por encima de 250', value: `${f1(s.tir.vhigh)} %`, goal: 'menos del 5 %', ok: s.tir.vhigh < 5 },
-    { key: 'cv', label: 'Variabilidad (CV)', value: `${f0(s.cv)} %`, goal: '36 % o menos', ok: s.cv <= 36 },
+    { key: 'range', label: 'En rango (70–180)', value: `${formatoEntero(resumen.tir.range)} %`, goal: 'más del 70 %', ok: resumen.tir.range > 70 },
+    { key: 'below', label: 'Por debajo de 70', value: `${formatoUnDecimal(resumen.tir.below)} %`, goal: 'menos del 4 %', ok: resumen.tir.below < 4 },
+    { key: 'vlow', label: 'Por debajo de 54', value: `${formatoUnDecimal(resumen.tir.vlow)} %`, goal: 'menos del 1 %', ok: resumen.tir.vlow < 1 },
+    { key: 'above', label: 'Por encima de 180', value: `${formatoEntero(resumen.tir.above)} %`, goal: 'menos del 25 %', ok: resumen.tir.above < 25 },
+    { key: 'vhigh', label: 'Por encima de 250', value: `${formatoUnDecimal(resumen.tir.vhigh)} %`, goal: 'menos del 5 %', ok: resumen.tir.vhigh < 5 },
+    { key: 'cv', label: 'Variabilidad (CV)', value: `${formatoEntero(resumen.cv)} %`, goal: '36 % o menos', ok: resumen.cv <= 36 },
   ];
 }
 
@@ -197,29 +197,29 @@ export interface HypoSummary {
 export const HYPO_PARTS = ['Madrugada (0–6 h)', 'Mañana (6–12 h)', 'Tarde (12–18 h)', 'Noche (18–24 h)'];
 
 export function hypoEvents(days: DayRecord[], from: string, to: string): HypoSummary {
-  const pts = sensorPoints(days, from, to);
-  const interval = readingInterval(pts);
+  const puntos = sensorPoints(days, from, to);
+  const interval = readingInterval(puntos);
   const out: HypoSummary = { events: 0, severe: 0, minutes: 0, meanMin: null, longest: 0, byPart: [0, 0, 0, 0] };
-  let run: P[] = [];
+  let tramoBajo: P[] = [];
   const close = () => {
-    if (!run.length) return;
-    const dur = run[run.length - 1].a - run[0].a + interval;
-    if (dur >= HYPO_MIN) {
+    if (!tramoBajo.length) return;
+    const duracion = tramoBajo[tramoBajo.length - 1].a - tramoBajo[0].a + interval;
+    if (duracion >= HYPO_MIN) {
       out.events++;
-      out.minutes += dur;
-      out.longest = Math.max(out.longest, dur);
-      if (run.some((p) => p.g < VLOW)) out.severe++;
-      out.byPart[Math.min(3, Math.floor(run[0].m / 360))]++;
+      out.minutes += duracion;
+      out.longest = Math.max(out.longest, duracion);
+      if (tramoBajo.some((punto) => punto.g < UMBRAL_HIPO_GRAVE)) out.severe++;
+      out.byPart[Math.min(3, Math.floor(tramoBajo[0].m / 360))]++;
     }
-    run = [];
+    tramoBajo = [];
   };
-  let prev: P | null = null;
-  for (const p of pts) {
+  let puntoAnterior: P | null = null;
+  for (const punto of puntos) {
     // un hueco largo cierra el episodio (no sabemos qué pasó en medio)
-    if (prev && p.a - prev.a > MAX_GAP) close();
-    if (p.g < LOW) run.push(p);
+    if (puntoAnterior && punto.a - puntoAnterior.a > MAX_GAP) close();
+    if (punto.g < UMBRAL_HIPO) tramoBajo.push(punto);
     else close();
-    prev = p;
+    puntoAnterior = punto;
   }
   close();
   out.meanMin = out.events ? out.minutes / out.events : null;
@@ -240,22 +240,22 @@ export interface AgpBin {
 }
 
 /** Perfil de glucosa por hora del día: mediana y rangos habituales (25–75 y 5–95) de todos los días a la vez. */
-export function agpProfile(days: DayRecord[], from: string, to: string, bin = AGP_BIN, minN = AGP_MIN_N): AgpBin[] {
-  const pts = sensorPoints(days, from, to);
-  const nb = Math.floor(1440 / bin);
-  const buckets: number[][] = Array.from({ length: nb }, () => []);
-  for (const p of pts) buckets[Math.min(nb - 1, Math.floor(p.m / bin))].push(p.g);
-  return buckets.map((b, i) => {
-    const s = [...b].sort((x, y) => x - y);
-    const ok = s.length >= minN;
+export function agpProfile(days: DayRecord[], from: string, to: string, minutosPorTramo = AGP_BIN, lecturasMinimas = AGP_MIN_N): AgpBin[] {
+  const puntos = sensorPoints(days, from, to);
+  const cantidadTramos = Math.floor(1440 / minutosPorTramo);
+  const buckets: number[][] = Array.from({ length: cantidadTramos }, () => []);
+  for (const punto of puntos) buckets[Math.min(cantidadTramos - 1, Math.floor(punto.m / minutosPorTramo))].push(punto.g);
+  return buckets.map((glucosasTramo, indice) => {
+    const ordenadas = [...glucosasTramo].sort((primero, segundo) => primero - segundo);
+    const ok = ordenadas.length >= lecturasMinimas;
     return {
-      t: i * bin,
-      n: s.length,
-      p5: ok ? quantile(s, 0.05) : NaN,
-      p25: ok ? quantile(s, 0.25) : NaN,
-      p50: ok ? quantile(s, 0.5) : NaN,
-      p75: ok ? quantile(s, 0.75) : NaN,
-      p95: ok ? quantile(s, 0.95) : NaN,
+      t: indice * minutosPorTramo,
+      n: ordenadas.length,
+      p5: ok ? quantile(ordenadas, 0.05) : NaN,
+      p25: ok ? quantile(ordenadas, 0.25) : NaN,
+      p50: ok ? quantile(ordenadas, 0.5) : NaN,
+      p75: ok ? quantile(ordenadas, 0.75) : NaN,
+      p95: ok ? quantile(ordenadas, 0.95) : NaN,
     };
   });
 }
@@ -302,7 +302,7 @@ export function buildReport(days: DayRecord[], to: string, nDays: number): Repor
     return { summary, targets: [], hypos: null, agp: [], weeks: [], notes: ['No hay lecturas del sensor en este periodo. Importa el CSV del monitor en la pestaña Monitor.'] };
   }
   if (!summary.enough) {
-    notes.push(`Solo hay datos del ${f0(summary.coverage * 100)} % del periodo (el consenso pide al menos el 70 %): las cifras pueden no representar bien lo que pasa de verdad.`);
+    notes.push(`Solo hay datos del ${formatoEntero(summary.coverage * 100)} % del periodo (el consenso pide al menos el 70 %): las cifras pueden no representar bien lo que pasa de verdad.`);
   }
   if (summary.nDays < CONSENSUS_DAYS) {
     notes.push(`El periodo es de ${summary.nDays} días; el consenso recomienda ${CONSENSUS_DAYS} para valorar la glucosa.`);

@@ -22,12 +22,12 @@
       @if (ioMsg()) {
         <p class="notice ok" role="status">{{ ioMsg() }}</p>
       }
-      @if (preview(); as p) {
+      @if (preview(); as vistaPrevia) {
         <div class="io-preview" role="region" aria-label="Vista previa de la importación">
           <strong>{{ importName() }}</strong>
-          @if (p.items.length) {
+          @if (vistaPrevia.items.length) {
             <p>
-              {{ p.counts.nuevo }} nuevos · {{ p.counts.actualiza }} se actualizarán · {{ p.counts.igual }} sin cambios
+              {{ vistaPrevia.counts.nuevo }} nuevos · {{ vistaPrevia.counts.actualiza }} se actualizarán · {{ vistaPrevia.counts.igual }} sin cambios
             </p>
             <fieldset class="io-mode">
               <legend class="sr-only">Cómo importar</legend>
@@ -35,20 +35,20 @@
               <label><input type="radio" name="imode" [checked]="importMode() === 'reemplazar'" (change)="importMode.set('reemplazar')" /> Reemplazar todo el catálogo</label>
             </fieldset>
           }
-          @for (w of p.warnings; track $index) {
-            <p class="muted small">⚠ {{ w }}</p>
+          @for (advertencia of vistaPrevia.warnings; track $index) {
+            <p class="muted small">⚠ {{ advertencia }}</p>
           }
-          @if (p.errors.length) {
-            <p class="error small"><strong>{{ p.errors.length }} {{ p.errors.length === 1 ? 'entrada descartada' : 'entradas descartadas' }}:</strong></p>
+          @if (vistaPrevia.errors.length) {
+            <p class="error small"><strong>{{ vistaPrevia.errors.length }} {{ vistaPrevia.errors.length === 1 ? 'entrada descartada' : 'entradas descartadas' }}:</strong></p>
             <ul class="error small">
-              @for (e of p.errors; track $index) {
-                <li>{{ e }}</li>
+              @for (errorImportacion of vistaPrevia.errors; track $index) {
+                <li>{{ errorImportacion }}</li>
               }
             </ul>
           }
           <div class="io-actions">
-            @if (p.items.length) {
-              <button type="button" class="btn small primary" (click)="applyImport()">Importar {{ p.items.length }} alimentos</button>
+            @if (vistaPrevia.items.length) {
+              <button type="button" class="btn small primary" (click)="applyImport()">Importar {{ vistaPrevia.items.length }} alimentos</button>
             }
             <button type="button" class="btn small ghost" (click)="cancelImport()">Cancelar</button>
           </div>
@@ -57,19 +57,19 @@
     </details>
 
     <p class="muted small">
-      Gramos de alimento (cocido o tal como se come) que equivalen a <strong>una ración</strong> ({{ fmt(gramsPerRation()) }} g de hidratos).
+      Gramos de alimento (cocido o tal como se come) que equivalen a <strong>una ración</strong> ({{ formatoNumero(gramsPerRation()) }} g de hidratos).
       Toca uno para editarlo.
     </p>
 
-    @for (g of groups(); track g.name) {
-      <h3 class="group">{{ g.name }}</h3>
+    @for (grupo of groups(); track grupo.name) {
+      <h3 class="group">{{ grupo.name }}</h3>
       <ul class="food-list">
-        @for (f of g.foods; track f.id) {
+        @for (alimento of grupo.foods; track alimento.id) {
           <li>
-            <button type="button" [class.on]="f.id === selectedId()" (click)="select(f)">
-              <span>{{ f.name }}</span>
-              @if (rationGrams(f); as rg) {
-                <strong>{{ fmt(rg, 1) }} g <small>/ ración</small></strong>
+            <button type="button" [class.on]="alimento.id === selectedId()" (click)="select(alimento)">
+              <span>{{ alimento.name }}</span>
+              @if (rationGrams(alimento); as gramosRacion) {
+                <strong>{{ formatoNumero(gramosRacion, 1) }} g <small>/ ración</small></strong>
               } @else {
                 <small>sin hidratos</small>
               }
@@ -82,7 +82,7 @@
     }
   </section>
 
-  @if (sel(); as f) {
+  @if (alimentoSeleccionado(); as alimento) {
     <section class="card editor" aria-label="Editar alimento">
       <div class="row between">
         <h3>Editar alimento</h3>
@@ -91,13 +91,13 @@
 
       <div class="field">
         <label for="fn">Nombre</label>
-        <input id="fn" type="text" [(ngModel)]="f.name" />
+        <input id="fn" type="text" [(ngModel)]="alimento.name" />
       </div>
       <div class="field">
         <label for="fg">Grupo</label>
-        <select id="fg" [(ngModel)]="f.group">
-          @for (g of groupNames; track g) {
-            <option [value]="g">{{ g }}</option>
+        <select id="fg" [(ngModel)]="alimento.group">
+          @for (grupo of groupNames; track grupo) {
+            <option [value]="grupo">{{ grupo }}</option>
           }
         </select>
       </div>
@@ -111,13 +111,13 @@
           min="{{ gramsPerRation() }}"
           step="1"
           placeholder="Sin hidratos"
-          [ngModel]="rationGrams(f)"
-          (ngModelChange)="setRationGrams(f, $event)"
+          [ngModel]="rationGrams(alimento)"
+          (ngModelChange)="setRationGrams(alimento, $event)"
         />
         <p class="muted small">
-          Una ración son {{ fmt(gramsPerRation()) }} g de hidratos. Se muestra al registrar las comidas y se usa para calcular las raciones.
-          @if (f.carbsPer100g > 100) {
-            <span class="error">Imposible: una ración no puede pesar menos de {{ fmt(gramsPerRation()) }} g.</span>
+          Una ración son {{ formatoNumero(gramsPerRation()) }} g de hidratos. Se muestra al registrar las comidas y se usa para calcular las raciones.
+          @if (alimento.carbsPer100g > 100) {
+            <span class="error">Imposible: una ración no puede pesar menos de {{ formatoNumero(gramsPerRation()) }} g.</span>
           }
         </p>
       </div>
@@ -136,17 +136,17 @@
           inputmode="decimal"
           min="0"
           step="0.1"
-          [ngModel]="carbsAtRef(f)"
-          (ngModelChange)="setCarbsAtRef(f, $event)"
+          [ngModel]="carbsAtRef(alimento)"
+          (ngModelChange)="setCarbsAtRef(alimento, $event)"
         />
       </div>
 
       <p class="muted">
-        Equivale a <strong>{{ fmt(f.carbsPer100g) }} g</strong> de hidratos por 100 g y a
-        <strong>{{ fmt(rationsAtRef(f)) }}</strong> raciones en {{ refGrams() }} g.
+        Equivale a <strong>{{ formatoNumero(alimento.carbsPer100g) }} g</strong> de hidratos por 100 g y a
+        <strong>{{ formatoNumero(rationsAtRef(alimento)) }}</strong> raciones en {{ refGrams() }} g.
       </p>
 
-      <button type="button" class="btn danger" (click)="remove(f)">Eliminar alimento</button>
+      <button type="button" class="btn danger" (click)="remove(alimento)">Eliminar alimento</button>
     </section>
   }
 </div>

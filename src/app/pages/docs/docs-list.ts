@@ -35,10 +35,10 @@ export const draftHandoff: { title: string; markdown: string } = { title: '', ma
       <p class="center muted pad">Cargando documentos…</p>
     } @else {
       <section class="doc-list">
-        @for (d of docs(); track d.slug) {
-          <a class="card doc-item" [routerLink]="['/docs', d.slug]">
-            <strong>{{ d.title }}</strong>
-            <span class="muted small">/docs/{{ d.slug }} · actualizado {{ when(d.updatedAt) }}{{ d.updatedBy ? ' por ' + d.updatedBy : '' }}</span>
+        @for (documento of docs(); track documento.slug) {
+          <a class="card doc-item" [routerLink]="['/docs', documento.slug]">
+            <strong>{{ documento.title }}</strong>
+            <span class="muted small">/docs/{{ documento.slug }} · actualizado {{ when(documento.updatedAt) }}{{ documento.updatedBy ? ' por ' + documento.updatedBy : '' }}</span>
           </a>
         } @empty {
           <p class="muted">Todavía no hay documentos. Sube un fichero Markdown o escribe el primero.</p>
@@ -58,15 +58,15 @@ export class DocsList implements OnInit {
   async ngOnInit(): Promise<void> {
     try {
       this.docs.set(await this.data.loadDocs());
-    } catch (e) {
-      this.error.set('No se han podido cargar los documentos. ' + (e instanceof Error ? e.message : ''));
+    } catch (error) {
+      this.error.set('No se han podido cargar los documentos. ' + (error instanceof Error ? error.message : ''));
     } finally {
       this.loading.set(false);
     }
   }
 
-  protected when(ms: number): string {
-    return ms ? new Date(ms).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  protected when(milisegundos: number): string {
+    return milisegundos ? new Date(milisegundos).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
   }
 
   protected blank(): void {
@@ -75,8 +75,8 @@ export class DocsList implements OnInit {
     void this.router.navigate(['/docs', 'nuevo'], { queryParams: { nuevo: 1 } });
   }
 
-  protected async onFile(ev: Event): Promise<void> {
-    const input = ev.target as HTMLInputElement;
+  protected async onFile(evento: Event): Promise<void> {
+    const input = evento.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;

@@ -2,13 +2,13 @@
  * Alimentos que se repiten antes de picos de glucemia (hiper o hipo).
  *
  * Cálculo puro. Para cada comida con alimentos y hora se miran las 4 h siguientes (sin pasar de la comida siguiente) y se anota si la
- * glucemia superó HIGH o bajó de LOW. Después, para cada alimento (y grupo de alimentos) se compara cómo salen las comidas que lo
+ * glucemia superó UMBRAL_HIPER o bajó de UMBRAL_HIPO. Después, para cada alimento (y grupo de alimentos) se compara cómo salen las comidas que lo
  * llevan frente a las que no. Solo se señala un alimento si se repite lo bastante y la diferencia no se explica por azar:
  * es una pista para revisar con calma, no una causa demostrada.
  */
-import { HIGH, LOW } from './evolution';
+import { UMBRAL_HIPER, UMBRAL_HIPO } from './evolution';
 import { Food, DayRecord } from './models';
-import { findFood, toMin } from './predict';
+import { findFood, horaAMinutos } from './predict';
 
 /** Ventana tras la comida (min) y margen inicial: la subida de la propia comida no se nota antes. */
 export const WINDOW_MIN = 240;
@@ -24,7 +24,7 @@ export const MIN_OTHERS = 4;
 /** Fracción mínima de comidas con pico para señalar un alimento. */
 export const MIN_RATE = 0.5;
 /** z de la cota inferior de Wilson (≈ 90 % a una cola). */
-const Z = 1.28;
+const Z_WILSON = 1.28;
 const MAX_FINDINGS = 6;
 
 export type Outcome = 'hiper' | 'hipo';
@@ -71,8 +71,8 @@ export interface FoodPatterns {
   usedSensor: boolean;
 }
 
-const norm = (s: string): string =>
-  s
+const norm = (texto: string): string =>
+  texto
     .toLowerCase()
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
@@ -85,39 +85,39 @@ interface Pt {
   g: number;
 }
 
-function readingsOf(d: DayRecord): { pts: Pt[]; sensor: boolean; activities: Array<[number, number]> } {
-  const pts: Pt[] = [];
-  const add = (time: string | null | undefined, v: number | null | undefined) => {
-    const t = toMin(time);
-    if (t !== null && typeof v === 'number' && Number.isFinite(v) && v > 0) pts.push({ t, g: v });
+function readingsOf(dia: DayRecord): { pts: Pt[]; sensor: boolean; activities: Array<[number, number]> } {
+  const puntos: Pt[] = [];
+  const add = (time: string | null | undefined, valor: number | null | undefined) => {
+    const minuto = horaAMinutos(time);
+    if (minuto !== null && typeof valor === 'number' && Number.isFinite(valor) && valor > 0) puntos.push({ t: minuto, g: valor });
   };
-  for (const m of d.meals ?? []) {
-    add(m.before?.time, m.before?.value);
-    add(m.after?.time, m.after?.value);
+  for (const comida of dia.meals ?? []) {
+    add(comida.before?.time, comida.before?.value);
+    add(comida.after?.time, comida.after?.value);
   }
-  for (const x of d.extras ?? []) add(x.time, x.value);
-  for (const a of d.activities ?? []) {
-    add(a.start, a.before?.value);
-    add(a.end, a.after?.value);
+  for (const medicionExtra of dia.extras ?? []) add(medicionExtra.time, medicionExtra.value);
+  for (const actividad of dia.activities ?? []) {
+    add(actividad.start, actividad.before?.value);
+    add(actividad.end, actividad.after?.value);
   }
-  const s = d.sensor;
+  const serieSensor = dia.sensor;
   let sensor = false;
-  if (Array.isArray(s)) {
-    for (let i = 0; i + 1 < s.length; i += 2) {
-      if (Number.isFinite(s[i]) && Number.isFinite(s[i + 1]) && s[i + 1] > 0) {
-        pts.push({ t: s[i], g: s[i + 1] });
+  if (Array.isArray(serieSensor)) {
+    for (let indice = 0; indice + 1 < serieSensor.length; indice += 2) {
+      if (Number.isFinite(serieSensor[indice]) && Number.isFinite(serieSensor[indice + 1]) && serieSensor[indice + 1] > 0) {
+        puntos.push({ t: serieSensor[indice], g: serieSensor[indice + 1] });
         sensor = true;
       }
     }
   }
   const activities: Array<[number, number]> = [];
-  for (const a of d.activities ?? []) {
-    const t0 = toMin(a.start);
-    if (t0 === null) continue;
-    const t1 = toMin(a.end);
-    activities.push([t0, t1 !== null && t1 >= t0 ? t1 : t0 + 60]);
+  for (const actividad of dia.activities ?? []) {
+    const minutoInicio = horaAMinutos(actividad.start);
+    if (minutoInicio === null) continue;
+    const minutoFin = horaAMinutos(actividad.end);
+    activities.push([minutoInicio, minutoFin !== null && minutoFin >= minutoInicio ? minutoFin : minutoInicio + 60]);
   }
-  return { pts, sensor, activities };
+  return { pts: puntos, sensor, activities };
 }
 
 /** Una entrada por comida con alimentos y hora. */
@@ -125,50 +125,50 @@ export function buildEpisodes(days: DayRecord[], foods: Food[]): { episodes: Epi
   const out: Episode[] = [];
   let usedSensor = false;
   for (const day of days) {
-    const { pts, sensor, activities } = readingsOf(day);
+    const { pts: puntos, sensor, activities } = readingsOf(day);
     if (sensor) usedSensor = true;
     const starts = (day.meals ?? [])
-      .map((m) => toMin(m.foodTime) ?? toMin(m.before?.time))
-      .filter((t): t is number => t !== null)
-      .sort((a, b) => a - b);
-    for (const m of day.meals ?? []) {
-      const names = (m.items ?? []).map((it) => (it.name ?? '').trim()).filter((n) => n.length >= 2);
+      .map((comida) => horaAMinutos(comida.foodTime) ?? horaAMinutos(comida.before?.time))
+      .filter((minuto): minuto is number => minuto !== null)
+      .sort((primero, segundo) => primero - segundo);
+    for (const comida of day.meals ?? []) {
+      const names = (comida.items ?? []).map((alimento) => (alimento.name ?? '').trim()).filter((nombre) => nombre.length >= 2);
       if (!names.length) continue;
-      const t0 = toMin(m.foodTime) ?? toMin(m.before?.time);
-      if (t0 === null) continue;
+      const minutoInicio = horaAMinutos(comida.foodTime) ?? horaAMinutos(comida.before?.time);
+      if (minutoInicio === null) continue;
 
       const seen = new Set<string>();
-      const fl: Episode['foods'] = [];
+      const alimentosComida: Episode['foods'] = [];
       const groups = new Set<string>();
       for (const name of names) {
-        const f = findFood(name, foods);
-        const label = f ? f.name : name;
+        const alimentoCatalogo = findFood(name, foods);
+        const label = alimentoCatalogo ? alimentoCatalogo.name : name;
         const key = norm(label);
         if (!key || seen.has(key)) continue;
         seen.add(key);
-        fl.push({ key, label });
-        if (f?.group) groups.add(f.group);
+        alimentosComida.push({ key, label });
+        if (alimentoCatalogo?.group) groups.add(alimentoCatalogo.group);
       }
-      if (!fl.length) continue;
+      if (!alimentosComida.length) continue;
 
       // la ventana termina en la comida siguiente (su subida ya no es de esta)
-      const next = starts.find((s) => s > t0 + 5);
-      const end = Math.min(t0 + WINDOW_MIN, next ?? Infinity);
-      const inWin = pts.filter((p) => p.t >= t0 + SKIP_FIRST_MIN && p.t < end);
-      const evaluable = end - t0 >= MIN_WINDOW && inWin.length > 0;
-      const pre = m.before?.value;
-      const hyperEligible = !(typeof pre === 'number' && pre > HIGH);
-      const withActivity = activities.some(([a, b]) => a < end && b > t0 - 30);
-      const hypoEligible = !(typeof pre === 'number' && pre < LOW) && !withActivity;
+      const next = starts.find((minutoComida) => minutoComida > minutoInicio + 5);
+      const end = Math.min(minutoInicio + WINDOW_MIN, next ?? Infinity);
+      const inWin = puntos.filter((punto) => punto.t >= minutoInicio + SKIP_FIRST_MIN && punto.t < end);
+      const evaluable = end - minutoInicio >= MIN_WINDOW && inWin.length > 0;
+      const glucosaPrevia = comida.before?.value;
+      const hyperEligible = !(typeof glucosaPrevia === 'number' && glucosaPrevia > UMBRAL_HIPER);
+      const withActivity = activities.some(([inicioActividad, finActividad]) => inicioActividad < end && finActividad > minutoInicio - 30);
+      const hypoEligible = !(typeof glucosaPrevia === 'number' && glucosaPrevia < UMBRAL_HIPO) && !withActivity;
       out.push({
         date: day.date,
-        t: t0,
-        meal: m.name,
-        foods: fl,
+        t: minutoInicio,
+        meal: comida.name,
+        foods: alimentosComida,
         groups: [...groups],
         evaluable,
-        hyper: evaluable && inWin.some((p) => p.g > HIGH),
-        hypo: evaluable && inWin.some((p) => p.g < LOW),
+        hyper: evaluable && inWin.some((punto) => punto.g > UMBRAL_HIPER),
+        hypo: evaluable && inWin.some((punto) => punto.g < UMBRAL_HIPO),
         hyperEligible,
         hypoEligible,
       });
@@ -178,11 +178,11 @@ export function buildEpisodes(days: DayRecord[], foods: Food[]): { episodes: Epi
 }
 
 /** Cota inferior de Wilson de una proporción (k de n). */
-export function wilsonLower(k: number, n: number, z = Z): number {
-  if (n <= 0) return 0;
-  const p = k / n;
-  const z2 = z * z;
-  return (p + z2 / (2 * n) - z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / (1 + z2 / n);
+export function wilsonLower(exitos: number, total: number, valorZ = Z_WILSON): number {
+  if (total <= 0) return 0;
+  const proporcion = exitos / total;
+  const valorZCuadrado = valorZ * valorZ;
+  return (proporcion + valorZCuadrado / (2 * total) - valorZ * Math.sqrt((proporcion * (1 - proporcion)) / total + valorZCuadrado / (4 * total * total))) / (1 + valorZCuadrado / total);
 }
 
 interface Tally {
@@ -192,70 +192,70 @@ interface Tally {
   dates: Set<string>;
 }
 
-const pct = (x: number): string => `${Math.round(x * 100)} %`;
+const porcentaje = (fraccion: number): string => `${Math.round(fraccion * 100)} %`;
 
 function analyze(episodes: Episode[], outcome: Outcome, scope: 'alimento' | 'grupo'): FoodFinding[] {
-  const eligible = episodes.filter((e) => e.evaluable && (outcome === 'hiper' ? e.hyperEligible : e.hypoEligible));
-  const hit = (e: Episode) => (outcome === 'hiper' ? e.hyper : e.hypo);
-  const N = eligible.length;
-  const H = eligible.filter(hit).length;
+  const eligible = episodes.filter((episodio) => episodio.evaluable && (outcome === 'hiper' ? episodio.hyperEligible : episodio.hypoEligible));
+  const huboPico = (episodio: Episode) => (outcome === 'hiper' ? episodio.hyper : episodio.hypo);
+  const totalElegibles = eligible.length;
+  const totalConPico = eligible.filter(huboPico).length;
   const tally = new Map<string, Tally>();
-  for (const e of eligible) {
-    const items = scope === 'alimento' ? e.foods : e.groups.map((g) => ({ key: norm(g), label: g }));
-    for (const it of items) {
-      const t = tally.get(it.key) ?? { label: it.label, n: 0, events: 0, dates: new Set<string>() };
-      t.n++;
-      if (hit(e)) t.events++;
-      t.dates.add(e.date);
-      tally.set(it.key, t);
+  for (const episodio of eligible) {
+    const items = scope === 'alimento' ? episodio.foods : episodio.groups.map((grupo) => ({ key: norm(grupo), label: grupo }));
+    for (const elemento of items) {
+      const recuento = tally.get(elemento.key) ?? { label: elemento.label, n: 0, events: 0, dates: new Set<string>() };
+      recuento.n++;
+      if (huboPico(episodio)) recuento.events++;
+      recuento.dates.add(episodio.date);
+      tally.set(elemento.key, recuento);
     }
   }
   const out: FoodFinding[] = [];
-  for (const [, t] of tally) {
-    if (t.n < MIN_APPEARANCES || t.dates.size < MIN_DAYS || t.events < MIN_EVENTS) continue;
-    if (N - t.n < MIN_OTHERS) continue;
-    const rate = t.events / t.n;
-    const others = (H - t.events) / (N - t.n);
-    if (rate < MIN_RATE || wilsonLower(t.events, t.n) <= others) continue;
-    const what = outcome === 'hiper' ? `superó ${HIGH} mg/dL` : `bajó de ${LOW} mg/dL`;
-    const lead = scope === 'grupo' ? `Grupo «${t.label}»` : `«${t.label}»`;
+  for (const [, recuento] of tally) {
+    if (recuento.n < MIN_APPEARANCES || recuento.dates.size < MIN_DAYS || recuento.events < MIN_EVENTS) continue;
+    if (totalElegibles - recuento.n < MIN_OTHERS) continue;
+    const rate = recuento.events / recuento.n;
+    const others = (totalConPico - recuento.events) / (totalElegibles - recuento.n);
+    if (rate < MIN_RATE || wilsonLower(recuento.events, recuento.n) <= others) continue;
+    const descripcionPico = outcome === 'hiper' ? `superó ${UMBRAL_HIPER} mg/dL` : `bajó de ${UMBRAL_HIPO} mg/dL`;
+    const encabezado = scope === 'grupo' ? `Grupo «${recuento.label}»` : `«${recuento.label}»`;
     out.push({
       outcome,
       scope,
-      name: t.label,
-      n: t.n,
-      days: t.dates.size,
-      events: t.events,
+      name: recuento.label,
+      n: recuento.n,
+      days: recuento.dates.size,
+      events: recuento.events,
       rate,
       others,
       text:
-        `${lead} está en ${t.n} comidas de ${t.dates.size} días y en ${t.events} de ellas (${pct(rate)}) la glucemia ${what} en las 4 h siguientes, ` +
-        `frente al ${pct(others)} de las demás comidas. ` +
+        `${encabezado} está en ${recuento.n} comidas de ${recuento.dates.size} días y en ${recuento.events} de ellas (${porcentaje(rate)}) la glucemia ${descripcionPico} en las 4 h siguientes, ` +
+        `frente al ${porcentaje(others)} de las demás comidas. ` +
         (outcome === 'hiper'
           ? 'Puede influir la cantidad, con qué se combina o la dosis: conviene revisarlo con el equipo médico.'
           : 'Puede influir la cantidad o la dosis: conviene revisarlo con el equipo médico y tener a mano hidratos rápidos.'),
     });
   }
   // los más claros primero (cota inferior de la proporción)
-  return out.sort((a, b) => wilsonLower(b.events, b.n) - wilsonLower(a.events, a.n) || b.n - a.n);
+  return out.sort((primero, segundo) => wilsonLower(segundo.events, segundo.n) - wilsonLower(primero.events, primero.n) || segundo.n - primero.n);
 }
 
 export function foodPatterns(days: DayRecord[], foods: Food[]): FoodPatterns {
   const { episodes, usedSensor } = buildEpisodes(days, foods);
-  const ev = episodes.filter((e) => e.evaluable);
+  const episodiosValorados = episodes.filter((episodio) => episodio.evaluable);
   const food = [...analyze(episodes, 'hipo', 'alimento'), ...analyze(episodes, 'hiper', 'alimento')];
   // de los grupos, como mucho dos (los alimentos concretos son más útiles)
   const groups = [...analyze(episodes, 'hipo', 'grupo'), ...analyze(episodes, 'hiper', 'grupo')]
     // si un único alimento ya explica el grupo (mismas comidas y picos), no se repite
-    .filter((g) => !food.some((f) => f.outcome === g.outcome && f.n === g.n && f.events === g.events))
+    .filter((hallazgoGrupo) => !food.some((hallazgoAlimento) => hallazgoAlimento.outcome === hallazgoGrupo.outcome && hallazgoAlimento.n === hallazgoGrupo.n && hallazgoAlimento.events === hallazgoGrupo.events))
     .slice(0, 2);
   const findings = [...food.slice(0, MAX_FINDINGS), ...groups];
   return {
     findings,
-    episodes: ev.length,
-    days: new Set(ev.map((e) => e.date)).size,
-    hyper: ev.filter((e) => e.hyper).length,
-    hypo: ev.filter((e) => e.hypo).length,
+    episodes: episodiosValorados.length,
+    days: new Set(episodiosValorados.map((episodio) => episodio.date)).size,
+    hyper: episodiosValorados.filter((episodio) => episodio.hyper).length,
+    hypo: episodiosValorados.filter((episodio) => episodio.hypo).length,
     usedSensor,
   };
 }

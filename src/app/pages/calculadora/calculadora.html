@@ -1,8 +1,8 @@
 <section class="card intro">
   <h2>Calculadora de insulina rápida</h2>
   <p class="muted">
-    Relación configurada en Ajustes: <strong>{{ fmt(data.settings().gramsPerRation) }} g</strong> de hidratos = 1 ración →
-    <strong>{{ fmt(data.settings().unitsPerRation) }} U</strong> de rápida por ración.
+    Relación configurada en Ajustes: <strong>{{ formatearNumero(data.settings().gramsPerRation) }} g</strong> de hidratos = 1 ración →
+    <strong>{{ formatearNumero(data.settings().unitsPerRation) }} U</strong> de rápida por ración.
     <a routerLink="/ajustes">Cambiar</a>
   </p>
   <p class="muted small">
@@ -20,23 +20,23 @@
 
 @if (calc.tab() !== 'correccion') {
 @if (calc.tab() === 'regla') {
-  @let rr = ruleResult();
+  @let resultadoRegla = ruleResult();
   <section class="card rule50" aria-label="Regla del 50">
     <h3>Regla del 50</h3>
     <p class="muted small">
       Estimación general: raciones por unidad = 50 ÷ dosis diaria total (con raciones de 10 g; si cambias los gramos por ración en Ajustes, se adapta).
       La dosis diaria se toma de <a routerLink="/ajustes">Ajustes</a> (rápida + lenta). Los ingredientes son los mismos de la pestaña Comida.
     </p>
-    @if (rr.rule; as r) {
+    @if (resultadoRegla.rule; as regla) {
       <dl class="summary tight">
-        <div><dt>Dosis diaria total</dt><dd>{{ fmt(r.ddt, 1) }} U</dd></div>
-        <div><dt>Raciones por unidad</dt><dd>≈ {{ fmt(r.rationsPerUnit, 2) }}</dd></div>
-        <div><dt>Unidades por ración</dt><dd>≈ {{ fmt(r.unitsPerRation, 2) }} U</dd></div>
-        <div><dt>Relación de Ajustes</dt><dd>{{ fmt(data.settings().unitsPerRation, 2) }} U por ración</dd></div>
+        <div><dt>Dosis diaria total</dt><dd>{{ formatearNumero(regla.ddt, 1) }} U</dd></div>
+        <div><dt>Raciones por unidad</dt><dd>≈ {{ formatearNumero(regla.rationsPerUnit, 2) }}</dd></div>
+        <div><dt>Unidades por ración</dt><dd>≈ {{ formatearNumero(regla.unitsPerRation, 2) }} U</dd></div>
+        <div><dt>Relación de Ajustes</dt><dd>{{ formatearNumero(data.settings().unitsPerRation, 2) }} U por ración</dd></div>
       </dl>
-      @if (rr.differs) {
+      @if (resultadoRegla.differs) {
         <p class="notice" role="status">
-          La regla da ≈ {{ fmt(r.unitsPerRation, 2) }} U por ración y Ajustes usa {{ fmt(data.settings().unitsPerRation, 2) }}: son bastante distintas. Con dosis diarias pequeñas la
+          La regla da ≈ {{ formatearNumero(regla.unitsPerRation, 2) }} U por ración y Ajustes usa {{ formatearNumero(data.settings().unitsPerRation, 2) }}: son bastante distintas. Con dosis diarias pequeñas la
           regla se aleja con facilidad de la pauta real. Fíate de la pauta de vuestro equipo médico.
         </p>
       }
@@ -47,31 +47,31 @@
 }
 
 <div class="calc-rows">
-  @for (r of calc.rows(); track r.id) {
+  @for (fila of calc.rows(); track fila.id) {
     <div class="card calc-row">
       <div class="field">
-        <label [attr.for]="'f-' + r.id">Alimento</label>
+        <label [attr.for]="'f-' + fila.id">Alimento</label>
         <app-food-picker
-          [inputId]="'f-' + r.id"
+          [inputId]="'f-' + fila.id"
           [foods]="data.foods()"
           [gramsPerRation]="data.settings().gramsPerRation || 10"
           [strict]="true"
           placeholder="Buscar alimento…"
-          [(value)]="r.foodId"
+          [(value)]="fila.foodId"
         />
       </div>
       <div class="field">
-        <label [attr.for]="'g-' + r.id">Peso cocido (g)</label>
-        <input [id]="'g-' + r.id" type="number" inputmode="decimal" min="0" step="1" placeholder="0" [(ngModel)]="r.grams" />
+        <label [attr.for]="'g-' + fila.id">Peso cocido (g)</label>
+        <input [id]="'g-' + fila.id" type="number" inputmode="decimal" min="0" step="1" placeholder="0" [(ngModel)]="fila.grams" />
       </div>
       <div class="row-carbs" aria-live="polite">
-        @if (rowCarbs(r) !== null) {
-          <strong>{{ fmt(rowCarbs(r), 1) }} g</strong>&nbsp;<span class="muted">de hidratos</span>
+        @if (rowCarbs(fila) !== null) {
+          <strong>{{ formatearNumero(rowCarbs(fila), 1) }} g</strong>&nbsp;<span class="muted">de hidratos</span>
         } @else {
           <span class="muted">—</span>
         }
       </div>
-      <button type="button" class="icon-btn danger" (click)="calc.remove(r.id)" aria-label="Quitar ingrediente">×</button>
+      <button type="button" class="icon-btn danger" (click)="calc.remove(fila.id)" aria-label="Quitar ingrediente">×</button>
     </div>
   }
 </div>
@@ -89,52 +89,52 @@
 }
 
 @if (calc.tab() === 'regla') {
-  @let rr = ruleResult();
-  @if (rr.incomplete > 0) {
-    <p class="notice">Hay {{ rr.incomplete }} ingrediente(s) sin alimento o sin peso: no se han incluido en el cálculo.</p>
+  @let resultadoRegla = ruleResult();
+  @if (resultadoRegla.incomplete > 0) {
+    <p class="notice">Hay {{ resultadoRegla.incomplete }} ingrediente(s) sin alimento o sin peso: no se han incluido en el cálculo.</p>
   }
-  @if (rr.byRule; as d) {
+  @if (resultadoRegla.byRule; as reglaDeDosis) {
     <section class="card result" aria-live="polite">
       <p class="muted">Insulina rápida según la regla del 50</p>
-      <div class="big-number">{{ fmt(d.roundedUnits) }} <span>U</span></div>
-      <p class="muted small">Redondeada a {{ fmt(d.step) }} U · valor exacto {{ fmt(d.totalUnits) }} U</p>
+      <div class="big-number">{{ formatearNumero(reglaDeDosis.roundedUnits) }} <span>U</span></div>
+      <p class="muted small">Redondeada a {{ formatearNumero(reglaDeDosis.step) }} U · valor exacto {{ formatearNumero(reglaDeDosis.totalUnits) }} U</p>
       <dl class="summary">
-        <div><dt>Hidratos totales</dt><dd>{{ fmt(d.carbsGrams, 1) }} g</dd></div>
-        <div><dt>Raciones</dt><dd>{{ fmt(d.rations) }}</dd></div>
-        <div><dt>Con la relación de Ajustes</dt><dd>{{ fmt(rr.byAjustes?.roundedUnits) }} U</dd></div>
+        <div><dt>Hidratos totales</dt><dd>{{ formatearNumero(reglaDeDosis.carbsGrams, 1) }} g</dd></div>
+        <div><dt>Raciones</dt><dd>{{ formatearNumero(reglaDeDosis.rations) }}</dd></div>
+        <div><dt>Con la relación de Ajustes</dt><dd>{{ formatearNumero(resultadoRegla.byAjustes?.roundedUnits) }} U</dd></div>
       </dl>
       <p class="disclaimer">
         Estimación por una regla general, para comparar. No se puede pasar al registro desde aquí. La dosis final la decide la familia siguiendo la pauta de su equipo médico.
       </p>
     </section>
-  } @else if (rr.rule) {
+  } @else if (resultadoRegla.rule) {
     <p class="muted">Añade ingredientes con su peso cocido para ver la dosis por la regla del 50.</p>
   }
 }
 
-@if (calc.tab() === 'comida' && calc.result(); as res) {
+@if (calc.tab() === 'comida' && calc.result(); as resultado) {
   <section class="card result" [class.stale]="stale()">
     @if (stale()) {
       <p class="notice">Has cambiado datos desde el último cálculo. Pulsa <strong>Calcular</strong> para actualizar.</p>
     }
     <p class="muted">Insulina rápida sugerida</p>
-    <div class="big-number">{{ fmt(res.dose.roundedUnits) }} <span>U</span></div>
+    <div class="big-number">{{ formatearNumero(resultado.dose.roundedUnits) }} <span>U</span></div>
     <p class="muted small">
-      Redondeada a {{ fmt(res.dose.step) }} U · valor exacto {{ fmt(res.dose.totalUnits) }} U
+      Redondeada a {{ formatearNumero(resultado.dose.step) }} U · valor exacto {{ formatearNumero(resultado.dose.totalUnits) }} U
     </p>
 
     <dl class="summary">
-      <div><dt>Hidratos totales</dt><dd>{{ fmt(res.dose.carbsGrams, 1) }} g</dd></div>
-      <div><dt>Raciones</dt><dd>{{ fmt(res.dose.rations) }}</dd></div>
-      <div><dt>Relación de Ajustes</dt><dd>{{ fmt(data.settings().unitsPerRation) }} U por ración</dd></div>
+      <div><dt>Hidratos totales</dt><dd>{{ formatearNumero(resultado.dose.carbsGrams, 1) }} g</dd></div>
+      <div><dt>Raciones</dt><dd>{{ formatearNumero(resultado.dose.rations) }}</dd></div>
+      <div><dt>Relación de Ajustes</dt><dd>{{ formatearNumero(data.settings().unitsPerRation) }} U por ración</dd></div>
     </dl>
 
     <table class="lines">
       <caption class="sr-only">Detalle por ingrediente</caption>
       <thead><tr><th scope="col">Ingrediente</th><th scope="col">Peso</th><th scope="col">Hidratos</th></tr></thead>
       <tbody>
-        @for (l of res.lines; track $index) {
-          <tr><td>{{ l.name }}</td><td>{{ fmt(l.grams) }} g</td><td>{{ fmt(l.carbs, 1) }} g</td></tr>
+        @for (linea of resultado.lines; track $index) {
+          <tr><td>{{ linea.name }}</td><td>{{ formatearNumero(linea.grams) }} g</td><td>{{ formatearNumero(linea.carbs, 1) }} g</td></tr>
         }
       </tbody>
     </table>
@@ -143,21 +143,21 @@
       <div class="field">
         <label for="target">Pasar al registro de hoy</label>
         <select id="target" [(ngModel)]="targetId">
-          @for (i of rapidas(); track i.id) {
-            <option [value]="i.id">{{ i.name }}</option>
+          @for (administracion of rapidas(); track administracion.id) {
+            <option [value]="administracion.id">{{ administracion.name }}</option>
           }
         </select>
       </div>
-      @if (targetPlan(); as tp) {
+      @if (targetPlan(); as planObjetivo) {
         <p class="muted small">
-          Raciones previstas para {{ tp.name.toLowerCase() }}:
-          @if (tp.harinas) { <span class="chip">Harinas {{ fmt(tp.harinas) }}</span> }
-          @if (tp.verduras) { <span class="chip">Verduras {{ fmt(tp.verduras) }}</span> }
-          @if (tp.fruta) { <span class="chip">Fruta {{ fmt(tp.fruta) }}</span> }
-          · hidratos: {{ fmt(tp.total) }} raciones (las verduras no cuentan).
+          Raciones previstas para {{ planObjetivo.name.toLowerCase() }}:
+          @if (planObjetivo.harinas) { <span class="chip">Harinas {{ formatearNumero(planObjetivo.harinas) }}</span> }
+          @if (planObjetivo.verduras) { <span class="chip">Verduras {{ formatearNumero(planObjetivo.verduras) }}</span> }
+          @if (planObjetivo.fruta) { <span class="chip">Fruta {{ formatearNumero(planObjetivo.fruta) }}</span> }
+          · hidratos: {{ formatearNumero(planObjetivo.total) }} raciones (las verduras no cuentan).
         </p>
       }
-      <button type="button" class="btn" [disabled]="!targetId || stale()" (click)="transfer(res)">Añadir al registro</button>
+      <button type="button" class="btn" [disabled]="!targetId || stale()" (click)="transfer(resultado)">Añadir al registro</button>
     </div>
     @if (message()) {
       <p class="notice ok" role="status">{{ message() }}</p>
@@ -177,7 +177,7 @@
     </p>
   </section>
 
-  @if (!isf()) {
+  @if (!factorSensibilidad()) {
     <p class="notice">
       Falta el factor de sensibilidad. Calcúlalo en <a routerLink="/ajustes">Ajustes</a> con la insulina total diaria.
     </p>
@@ -194,20 +194,20 @@
         <input id="tgt" type="number" inputmode="numeric" min="70" max="250" step="5" [ngModel]="targetValue()" (ngModelChange)="calc.target.set($event)" />
       </div>
     </div>
-    <p class="muted small">Factor de sensibilidad: 1 U baja ≈ {{ isf() ? fmt(isf(), 1) : '—' }} mg/dL. <a routerLink="/ajustes">Cambiar</a></p>
+    <p class="muted small">Factor de sensibilidad: 1 U baja ≈ {{ factorSensibilidad() ? formatearNumero(factorSensibilidad(), 1) : '—' }} mg/dL. <a routerLink="/ajustes">Cambiar</a></p>
   </section>
 
-  @if (correction(); as c) {
+  @if (correction(); as correccion) {
     <section class="card result">
       @if (calc.current()! < 70) {
         <p class="notice" role="alert">Glucemia por debajo de 70 mg/dL (hipoglucemia): no se corrige. Sigue el protocolo de hipoglucemia de vuestro equipo médico.</p>
       } @else {
         <p class="muted">Insulina rápida de corrección</p>
-        <div class="big-number">{{ fmt(c.units, 0) }} <span>U</span></div>
+        <div class="big-number">{{ formatearNumero(correccion.units, 0) }} <span>U</span></div>
         <p class="muted small">
-          ({{ calc.current() }} − {{ fmt(targetValue(), 0) }}) ÷ {{ fmt(isf(), 1) }} = {{ fmt(c.exact, 2) }} → redondeado a {{ fmt(c.units, 0) }} U
+          ({{ calc.current() }} − {{ formatearNumero(targetValue(), 0) }}) ÷ {{ formatearNumero(factorSensibilidad(), 1) }} = {{ formatearNumero(correccion.exact, 2) }} → redondeado a {{ formatearNumero(correccion.units, 0) }} U
         </p>
-        @if (c.diff <= 0) {
+        @if (correccion.diff <= 0) {
           <p class="notice ok">La glucemia no supera el objetivo: no hace falta corregir.</p>
         }
         @if (calc.current()! > 350) {
@@ -215,7 +215,7 @@
         }
         @if (iobNow() !== null && iobNow()! >= 0.5) {
           <p class="notice">
-            Según el registro de hoy, aún quedan ≈ {{ fmt(iobNow(), 1) }} U de rápida activa de dosis anteriores. Tenlo en cuenta para no acumular insulina.
+            Según el registro de hoy, aún quedan ≈ {{ formatearNumero(iobNow(), 1) }} U de rápida activa de dosis anteriores. Tenlo en cuenta para no acumular insulina.
           </p>
         }
       }

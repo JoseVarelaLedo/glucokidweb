@@ -4,7 +4,7 @@ import { DataService } from '../core/data.service';
 import { mealRations } from '../core/predict';
 import { Activity, ARROWS, DayRecord, ExtraReading, Meal, Reading } from '../core/models';
 import { PRE_ID } from '../core/defaults';
-import { fmtNum } from '../core/util';
+import { formatearNumero } from '../core/util';
 import { DayCurve } from './day-curve';
 import { GlucoseBadge } from './glucose-badge';
 
@@ -50,57 +50,57 @@ const ARROW_SYMBOL: Record<string, string> = { up: '↑', upRight: '↗', flat: 
       <p class="muted center pad">No hay registros en este día.</p>
     }
 
-    @for (x of preExtras(); track x.id) {
+    @for (extra of preExtras(); track extra.id) {
       <div class="card snap-extra">
         <strong>Medición de madrugada / antes del desayuno</strong>
-        <span class="muted small">{{ x.source === 'capilar' ? 'Capilar' : 'Monitor' }}</span>
-        <div class="snap-reading-line"><ng-container *ngTemplateOutlet="rd; context: { $implicit: x }" /></div>
-        @if (x.extraRations) {
-          <p class="small">Raciones adicionales: <strong>{{ fmt(x.extraRations) }}</strong></p>
+        <span class="muted small">{{ extra.source === 'capilar' ? 'Capilar' : 'Monitor' }}</span>
+        <div class="snap-reading-line"><ng-container *ngTemplateOutlet="rd; context: { $implicit: extra }" /></div>
+        @if (extra.extraRations) {
+          <p class="small">Raciones adicionales: <strong>{{ formatoNumero(extra.extraRations) }}</strong></p>
         }
-        @if (x.note) {
-          <p class="snap-note">{{ x.note }}</p>
+        @if (extra.note) {
+          <p class="snap-note">{{ extra.note }}</p>
         }
       </div>
     }
 
-    @for (m of shownMeals(); track m.injectionId) {
+    @for (comida of shownMeals(); track comida.injectionId) {
       <article class="card snap-meal">
         <header>
-          <strong>{{ m.name }}</strong>
+          <strong>{{ comida.name }}</strong>
           <span class="chips">
-            @if (m.before.units !== null) {
-              <span class="chip">{{ fmt(m.before.units) }} U {{ m.kind === 'lenta' ? 'lenta' : 'rápida' }}</span>
+            @if (comida.before.units !== null) {
+              <span class="chip">{{ formatoNumero(comida.before.units) }} U {{ comida.kind === 'lenta' ? 'lenta' : 'rápida' }}</span>
             }
           </span>
         </header>
 
         <dl class="snap-lines">
           <div>
-            <dt>{{ m.kind === 'lenta' ? 'Administración' : 'Antes de comer' }}</dt>
-            <dd><ng-container *ngTemplateOutlet="rd; context: { $implicit: m.before }" /></dd>
+            <dt>{{ comida.kind === 'lenta' ? 'Administración' : 'Antes de comer' }}</dt>
+            <dd><ng-container *ngTemplateOutlet="rd; context: { $implicit: comida.before }" /></dd>
           </div>
 
-          @if (m.kind === 'rapida') {
+          @if (comida.kind === 'rapida') {
             <div>
               <dt>Comida</dt>
               <dd>
-                @if (m.foodTime) { <span class="mono">{{ m.foodTime }}</span> }
-                @if (m.items.length) {
+                @if (comida.foodTime) { <span class="mono">{{ comida.foodTime }}</span> }
+                @if (comida.items.length) {
                   <ul class="snap-items">
-                    @for (it of m.items; track it.id) {
+                    @for (alimentoComida of comida.items; track alimentoComida.id) {
                       <li>
-                        {{ it.name || 'Sin nombre' }}
-                        @if (it.rations !== null && it.rations !== undefined) {
-                          <span class="muted"> · {{ rationLabel(it.rations) }}</span>
-                        } @else if (it.quantity) {
-                          <span class="muted"> · {{ it.quantity }}</span>
+                        {{ alimentoComida.name || 'Sin nombre' }}
+                        @if (alimentoComida.rations !== null && alimentoComida.rations !== undefined) {
+                          <span class="muted"> · {{ rationLabel(alimentoComida.rations) }}</span>
+                        } @else if (alimentoComida.quantity) {
+                          <span class="muted"> · {{ alimentoComida.quantity }}</span>
                         }
                       </li>
                     }
                   </ul>
-                  @if (rations(m) > 0) {
-                    <p class="muted small">Total anotado: {{ fmt(rations(m)) }} raciones (≈ {{ fmt(rations(m) * gpr(), 0) }} g de hidratos).</p>
+                  @if (rations(comida) > 0) {
+                    <p class="muted small">Total anotado: {{ formatoNumero(rations(comida)) }} raciones (≈ {{ formatoNumero(rations(comida) * gramosPorRacion(), 0) }} g de hidratos).</p>
                   }
                 } @else {
                   <span class="muted">Sin alimentos anotados</span>
@@ -109,21 +109,21 @@ const ARROW_SYMBOL: Record<string, string> = { up: '↑', upRight: '↗', flat: 
             </div>
             <div>
               <dt>Al terminar</dt>
-              <dd><ng-container *ngTemplateOutlet="rd; context: { $implicit: m.after }" /></dd>
+              <dd><ng-container *ngTemplateOutlet="rd; context: { $implicit: comida.after }" /></dd>
             </div>
           }
         </dl>
 
-        @for (x of extrasFor(m); track x.id) {
+        @for (extra of extrasFor(comida); track extra.id) {
           <div class="snap-extra">
-            <strong>Medición post {{ m.name.toLowerCase() }}</strong>
-            <span class="muted small">{{ x.source === 'capilar' ? 'Capilar' : 'Monitor' }}</span>
-            <div class="snap-reading-line"><ng-container *ngTemplateOutlet="rd; context: { $implicit: x }" /></div>
-            @if (x.extraRations) {
-              <p class="small">Raciones adicionales: <strong>{{ fmt(x.extraRations) }}</strong></p>
+            <strong>Medición post {{ comida.name.toLowerCase() }}</strong>
+            <span class="muted small">{{ extra.source === 'capilar' ? 'Capilar' : 'Monitor' }}</span>
+            <div class="snap-reading-line"><ng-container *ngTemplateOutlet="rd; context: { $implicit: extra }" /></div>
+            @if (extra.extraRations) {
+              <p class="small">Raciones adicionales: <strong>{{ formatoNumero(extra.extraRations) }}</strong></p>
             }
-            @if (x.note) {
-              <p class="snap-note">{{ x.note }}</p>
+            @if (extra.note) {
+              <p class="snap-note">{{ extra.note }}</p>
             }
           </div>
         }
@@ -133,31 +133,31 @@ const ARROW_SYMBOL: Record<string, string> = { up: '↑', upRight: '↗', flat: 
     @if (day().activities.length) {
       <section class="activities">
         <h3>Actividad física</h3>
-        @for (a of day().activities; track a.id) {
+        @for (actividad of day().activities; track actividad.id) {
           <article class="card snap-meal">
             <header>
-              <strong>{{ a.type || 'Actividad' }}</strong>
-              <span class="chip"><span class="mono">{{ a.start || '—' }}</span>&nbsp;–&nbsp;<span class="mono">{{ a.end || '—' }}</span></span>
+              <strong>{{ actividad.type || 'Actividad' }}</strong>
+              <span class="chip"><span class="mono">{{ actividad.start || '—' }}</span>&nbsp;–&nbsp;<span class="mono">{{ actividad.end || '—' }}</span></span>
             </header>
             <dl class="snap-lines">
               <div>
                 <dt>Antes</dt>
-                <dd><ng-container *ngTemplateOutlet="rd; context: { $implicit: noTime(a.before) }" /></dd>
+                <dd><ng-container *ngTemplateOutlet="rd; context: { $implicit: noTime(actividad.before) }" /></dd>
               </div>
               <div>
                 <dt>Al terminar</dt>
-                <dd><ng-container *ngTemplateOutlet="rd; context: { $implicit: noTime(a.after) }" /></dd>
+                <dd><ng-container *ngTemplateOutlet="rd; context: { $implicit: noTime(actividad.after) }" /></dd>
               </div>
-              @if (a.supplemented) {
+              @if (actividad.supplemented) {
                 <div>
                   <dt>Suplemento</dt>
-                  <dd>{{ a.supplementDetail || 'Sí, sin detalle' }}</dd>
+                  <dd>{{ actividad.supplementDetail || 'Sí, sin detalle' }}</dd>
                 </div>
               }
-              @if (a.incident) {
+              @if (actividad.incident) {
                 <div>
                   <dt>Incidencias</dt>
-                  <dd class="snap-note">{{ a.incident }}</dd>
+                  <dd class="snap-note">{{ actividad.incident }}</dd>
                 </div>
               }
             </dl>
@@ -177,69 +177,69 @@ export class DaySnapshot {
   readonly canUnlock = input(false);
   readonly unlock = output<void>();
 
-  protected readonly fmt = fmtNum;
+  protected readonly formatoNumero = formatearNumero;
 
-  protected gpr(): number {
+  protected gramosPorRacion(): number {
     return this.gramsPerRation() || 10;
   }
 
-  protected arrow(a: string): string {
-    return ARROW_SYMBOL[a] ?? '';
+  protected arrow(flecha: string): string {
+    return ARROW_SYMBOL[flecha] ?? '';
   }
-  protected arrowLabel(a: string): string {
-    return ARROWS.find((x) => x.key === a)?.label ?? '';
+  protected arrowLabel(flecha: string): string {
+    return ARROWS.find((datosFlecha) => datosFlecha.key === flecha)?.label ?? '';
   }
 
   /** Las actividades guardan su hora en el intervalo, no en la lectura. */
-  protected noTime(r: Reading): Reading {
-    return { ...r, time: '' };
+  protected noTime(lectura: Reading): Reading {
+    return { ...lectura, time: '' };
   }
 
-  protected rationLabel(n: number): string {
-    const whole = Math.floor(n);
-    const half = n - whole === 0.5;
-    if (!half && n !== whole) return `${fmtNum(n, 2)} raciones`;
-    const txt = n === 0 ? '0' : half ? (whole ? `${whole}½` : '½') : `${whole}`;
-    return `${txt} ${n === 1 ? 'ración' : 'raciones'}`;
+  protected rationLabel(cantidadRaciones: number): string {
+    const whole = Math.floor(cantidadRaciones);
+    const half = cantidadRaciones - whole === 0.5;
+    if (!half && cantidadRaciones !== whole) return `${formatearNumero(cantidadRaciones, 2)} raciones`;
+    const texto = cantidadRaciones === 0 ? '0' : half ? (whole ? `${whole}½` : '½') : `${whole}`;
+    return `${texto} ${cantidadRaciones === 1 ? 'ración' : 'raciones'}`;
   }
 
   /** Raciones de hidratos (los alimentos sin hidratos no suman). */
-  protected rations(m: Meal): number {
-    return mealRations(m, this.data.foods());
+  protected rations(comida: Meal): number {
+    return mealRations(comida, this.data.foods());
   }
 
   protected preExtras(): ExtraReading[] {
     return this.day()
-      .extras.filter((x) => x.afterInjectionId === PRE_ID)
-      .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+      .extras.filter((lecturaExtra) => lecturaExtra.afterInjectionId === PRE_ID)
+      .sort((primero, segundo) => (primero.time || '99:99').localeCompare(segundo.time || '99:99'));
   }
 
-  protected extrasFor(m: Meal): ExtraReading[] {
+  protected extrasFor(comida: Meal): ExtraReading[] {
     return this.day()
-      .extras.filter((x) => x.afterInjectionId === m.injectionId)
-      .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+      .extras.filter((lecturaExtra) => lecturaExtra.afterInjectionId === comida.injectionId)
+      .sort((primero, segundo) => (primero.time || '99:99').localeCompare(segundo.time || '99:99'));
   }
 
-  private used(m: Meal): boolean {
+  private used(comida: Meal): boolean {
     return (
-      m.before.value !== null ||
-      !!m.before.time ||
-      m.before.units !== null ||
-      m.after.value !== null ||
-      !!m.foodTime ||
-      m.items.length > 0 ||
-      this.extrasFor(m).length > 0
+      comida.before.value !== null ||
+      !!comida.before.time ||
+      comida.before.units !== null ||
+      comida.after.value !== null ||
+      !!comida.foodTime ||
+      comida.items.length > 0 ||
+      this.extrasFor(comida).length > 0
     );
   }
 
   /** Se ocultan las comidas opcionales que no se usaron. */
   protected shownMeals(): Meal[] {
-    return this.day().meals.filter((m) => !m.optional || this.used(m));
+    return this.day().meals.filter((comida) => !comida.optional || this.used(comida));
   }
 
   protected hasData(): boolean {
-    const d = this.day();
-    return d.meals.some((m) => this.used(m)) || d.activities.length > 0 || d.extras.length > 0 || !!d.sensor?.length;
+    const dia = this.day();
+    return dia.meals.some((comida) => this.used(comida)) || dia.activities.length > 0 || dia.extras.length > 0 || !!dia.sensor?.length;
   }
 }
 

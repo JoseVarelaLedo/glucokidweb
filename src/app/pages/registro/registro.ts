@@ -7,7 +7,7 @@ import { DataService } from '../../core/data.service';
 import { dayMark } from '../../core/glucose';
 import { LayoutService } from '../../core/layout.service';
 import { Activity, DayMark, DayRecord, ExtraReading, FoodEntry, Meal, RationPlan } from '../../core/models';
-import { addDays, canon, fmtNum, isClosedDay, nowTime, round, strToDate, todayStr, uid } from '../../core/util';
+import { addDays, jsonCanonico, formatearNumero, isClosedDay, nowTime, round, textoAFecha, fechaDeHoy, uid } from '../../core/util';
 import { AuthService } from '../../core/auth.service';
 import { PRE_ID, emptyReading, planTotal } from '../../core/defaults';
 import { findFood, mealRations, planCarbs } from '../../core/predict';
@@ -47,7 +47,7 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
   private readonly alerts = inject(AlertsService);
   private readonly auth = inject(AuthService);
 
-  protected readonly date = signal(todayStr());
+  protected readonly date = signal(fechaDeHoy());
   protected day: DayRecord | null = null;
   protected readonly loading = signal(true);
   protected readonly loadError = signal('');
@@ -64,8 +64,8 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
     { key: 'informe', label: 'Informe' },
   ];
   protected period(): Period {
-    const v = this.view();
-    return v === 'semana' || v === 'mes' || v === 'anio' ? v : 'semana';
+    const vistaActual = this.view();
+    return vistaActual === 'semana' || vistaActual === 'mes' || vistaActual === 'anio' ? vistaActual : 'semana';
   }
 
   /** Día de vida del sensor del monitor en la fecha mostrada (si se anotó el cambio de sensor). */
@@ -77,19 +77,19 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
   protected readonly marks = signal<Record<string, DayMark>>({});
   protected readonly openIds = signal<ReadonlySet<string>>(new Set());
   protected readonly activitySuggestions = ACTIVITY_SUGGESTIONS;
-  protected readonly fmt = fmtNum;
-  protected readonly today = todayStr;
+  protected readonly formatoNumero = formatearNumero;
+  protected readonly today = fechaDeHoy;
 
   private readonly loadedMonths = new Set<string>();
   private seq = 0;
   private readonly unitCache = new Map<string, number[]>();
   private readonly auto = new AutoSave<DayRecord>(
     () => this.day,
-    async (d) => {
-      await this.data.saveDay(d);
-      this.setMark(d);
+    async (dia) => {
+      await this.data.saveDay(dia);
+      this.setMark(dia);
       // avisa a los demás cuidadores si hay una lectura de hipo/hiperglucemia nueva
-      void this.alerts.check(d);
+      void this.alerts.check(dia);
     },
   );
   private unwatch?: () => void;
@@ -97,7 +97,7 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
   private readonly valueSeen = new Set<string>();
 
   ngOnInit(): void {
-    void this.goTo(todayStr());
+    void this.goTo(fechaDeHoy());
   }
 
   ngDoCheck(): void {
@@ -120,29 +120,29 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
   /* ------------------------- navegación entre días ------------------------- */
 
   protected async goTo(date: string): Promise<void> {
-    const my = ++this.seq;
+    const secuenciaLocal = ++this.seq;
     await this.auto.flush();
     this.date.set(date);
     if (this.reopened() !== date) this.reopened.set('');
     this.loading.set(true);
     this.loadError.set('');
     try {
-      const d = await this.data.getDay(date);
-      if (my !== this.seq) return;
-      this.day = d;
-      this.auto.reset(d);
-      this.alerts.baseline(d);
-      this.markSeen(d);
-      const firstPending = d.meals.find((m) => !this.isIdleOptional(m) && (m.before.value === null || m.before.units === null));
+      const dia = await this.data.getDay(date);
+      if (secuenciaLocal !== this.seq) return;
+      this.day = dia;
+      this.auto.reset(dia);
+      this.alerts.baseline(dia);
+      this.markSeen(dia);
+      const firstPending = dia.meals.find((comida) => !this.isIdleOptional(comida) && (comida.before.value === null || comida.before.units === null));
       this.openIds.set(new Set(firstPending ? [firstPending.injectionId] : []));
       this.ensureMonth(date.slice(0, 7));
       this.watchRemote(date);
-    } catch (e) {
-      if (my !== this.seq) return;
+    } catch (error) {
+      if (secuenciaLocal !== this.seq) return;
       this.day = null;
-      this.loadError.set('No se ha podido cargar este día. ' + (e instanceof Error ? e.message : ''));
+      this.loadError.set('No se ha podido cargar este día. ' + (error instanceof Error ? error.message : ''));
     } finally {
-      if (my === this.seq) this.loading.set(false);
+      if (secuenciaLocal === this.seq) this.loading.set(false);
     }
   }
 
@@ -154,7 +154,7 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
     this.unwatch?.();
     this.unwatch = this.data.watchDay(date, (remote) => {
       if (this.date() !== date || !this.day || this.auto.dirty) return;
-      if (canon(remote) === canon(this.day)) return;
+      if (jsonCanonico(remote) === jsonCanonico(this.day)) return;
       this.day = remote;
       this.auto.reset(remote);
       this.alerts.baseline(remote);
@@ -162,8 +162,8 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
     });
   }
 
-  protected shift(n: number): void {
-    void this.goTo(addDays(this.date(), n));
+  protected shift(cantidadDias: number): void {
+    void this.goTo(addDays(this.date(), cantidadDias));
   }
 
   protected onPick(date: string): void {
@@ -195,78 +195,78 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
   }
 
   protected isToday(): boolean {
-    return this.date() === todayStr();
+    return this.date() === fechaDeHoy();
   }
 
   protected dateLabel(): string {
-    const t = strToDate(this.date()).toLocaleDateString('es-ES', {
+    const textoFecha = textoAFecha(this.date()).toLocaleDateString('es-ES', {
       weekday: 'long',
       day: 'numeric',
       month: 'long',
       year: 'numeric',
     });
-    return t.charAt(0).toUpperCase() + t.slice(1);
+    return textoFecha.charAt(0).toUpperCase() + textoFecha.slice(1);
   }
 
-  protected ensureMonth(ym: string): void {
-    if (this.loadedMonths.has(ym)) return;
-    this.loadedMonths.add(ym);
+  protected ensureMonth(anioMes: string): void {
+    if (this.loadedMonths.has(anioMes)) return;
+    this.loadedMonths.add(anioMes);
     this.data
-      .getMonth(ym)
+      .getMonth(anioMes)
       .then((days) => {
         const add: Record<string, DayMark> = {};
-        for (const d of days) add[d.date] = dayMark(d);
-        this.marks.update((m) => ({ ...add, ...m }));
+        for (const dia of days) add[dia.date] = dayMark(dia);
+        this.marks.update((marcasActuales) => ({ ...add, ...marcasActuales }));
       })
-      .catch(() => this.loadedMonths.delete(ym));
+      .catch(() => this.loadedMonths.delete(anioMes));
   }
 
-  private setMark(d: DayRecord): void {
-    this.marks.update((m) => ({ ...m, [d.date]: dayMark(d) }));
+  private setMark(dia: DayRecord): void {
+    this.marks.update((marcasActuales) => ({ ...marcasActuales, [dia.date]: dayMark(dia) }));
   }
 
   /* ------------------------- administraciones ------------------------- */
 
-  protected isOpen(m: Meal): boolean {
-    return this.openIds().has(m.injectionId);
+  protected isOpen(comida: Meal): boolean {
+    return this.openIds().has(comida.injectionId);
   }
 
-  protected toggleOpen(m: Meal): void {
-    this.openIds.update((s) => {
-      const n = new Set(s);
-      if (n.has(m.injectionId)) n.delete(m.injectionId);
-      else n.add(m.injectionId);
-      return n;
+  protected toggleOpen(comida: Meal): void {
+    this.openIds.update((idsActuales) => {
+      const idsNuevos = new Set(idsActuales);
+      if (idsNuevos.has(comida.injectionId)) idsNuevos.delete(comida.injectionId);
+      else idsNuevos.add(comida.injectionId);
+      return idsNuevos;
     });
   }
 
   /** Comida opcional (p. ej. media mañana) que no se ha usado: no cuenta como pendiente. */
-  protected isIdleOptional(m: Meal): boolean {
+  protected isIdleOptional(comida: Meal): boolean {
     return (
-      !!m.optional &&
-      !m.before.time &&
-      m.before.value === null &&
-      !m.before.arrow &&
-      m.before.units === null &&
-      !m.foodTime &&
-      m.items.length === 0 &&
-      m.after.value === null
+      !!comida.optional &&
+      !comida.before.time &&
+      comida.before.value === null &&
+      !comida.before.arrow &&
+      comida.before.units === null &&
+      !comida.foodTime &&
+      comida.items.length === 0 &&
+      comida.after.value === null
     );
   }
 
   /** Lo obligatorio de una administración: hora, glucemia y unidades. La flecha es opcional (puede anotarse a posteriori o ser un capilar). */
-  protected missing(m: Meal): string[] {
+  protected missing(comida: Meal): string[] {
     const out: string[] = [];
-    if (this.isIdleOptional(m)) return out;
-    if (!m.before.time) out.push('hora');
-    if (m.before.value === null) out.push('glucemia');
-    if (m.before.units === null) out.push('unidades');
+    if (this.isIdleOptional(comida)) return out;
+    if (!comida.before.time) out.push('hora');
+    if (comida.before.value === null) out.push('glucemia');
+    if (comida.before.units === null) out.push('unidades');
     return out;
   }
 
-  private markSeen(d: DayRecord): void {
+  private markSeen(dia: DayRecord): void {
     this.valueSeen.clear();
-    for (const m of d.meals) if (m.before.value !== null) this.valueSeen.add(d.date + '|' + m.injectionId);
+    for (const comida of dia.meals) if (comida.before.value !== null) this.valueSeen.add(dia.date + '|' + comida.injectionId);
   }
 
   /**
@@ -274,142 +274,142 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
    * configurada en Ajustes (si hay). Se puede cambiar o quitar con el desplegable.
    */
   private applyDefaultUnits(): void {
-    const d = this.day;
-    if (!d) return;
-    for (const m of d.meals) {
-      if (m.before.value === null) continue;
-      const key = d.date + '|' + m.injectionId;
+    const dia = this.day;
+    if (!dia) return;
+    for (const comida of dia.meals) {
+      if (comida.before.value === null) continue;
+      const key = dia.date + '|' + comida.injectionId;
       if (this.valueSeen.has(key)) continue;
       this.valueSeen.add(key);
-      if (m.before.units !== null) continue;
-      const def = this.data.settings().injections.find((i) => i.id === m.injectionId)?.defaultUnits;
-      if (def != null && def > 0) m.before.units = def;
+      if (comida.before.units !== null) continue;
+      const unidadesPorDefecto = this.data.settings().injections.find((pauta) => pauta.id === comida.injectionId)?.defaultUnits;
+      if (unidadesPorDefecto != null && unidadesPorDefecto > 0) comida.before.units = unidadesPorDefecto;
     }
   }
 
-  protected defaultUnits(m: Meal): number | null {
-    return this.data.settings().injections.find((i) => i.id === m.injectionId)?.defaultUnits ?? null;
+  protected defaultUnits(comida: Meal): number | null {
+    return this.data.settings().injections.find((pauta) => pauta.id === comida.injectionId)?.defaultUnits ?? null;
   }
 
   /** Opciones del desplegable de unidades (enteras y medias), según la configuración. */
-  protected unitOptions(m: Meal): number[] {
-    const inj = this.data.settings().injections.find((i) => i.id === m.injectionId);
-    const max = inj?.maxUnits ?? 20;
+  protected unitOptions(comida: Meal): number[] {
+    const inyeccion = this.data.settings().injections.find((pauta) => pauta.id === comida.injectionId);
+    const max = inyeccion?.maxUnits ?? 20;
     const step = this.data.settings().doseStep || 0.5;
-    const cur = m.before.units;
-    const key = `${max}|${step}|${cur}`;
-    let opts = this.unitCache.get(key);
-    if (!opts) {
-      opts = [];
-      for (let i = 0; i <= Math.round(max / step); i++) opts.push(round(i * step, 2));
-      if (cur !== null && !opts.includes(cur)) opts = [...opts, cur].sort((a, b) => a - b);
-      this.unitCache.set(key, opts);
+    const unidadesActuales = comida.before.units;
+    const key = `${max}|${step}|${unidadesActuales}`;
+    let opciones = this.unitCache.get(key);
+    if (!opciones) {
+      opciones = [];
+      for (let indice = 0; indice <= Math.round(max / step); indice++) opciones.push(round(indice * step, 2));
+      if (unidadesActuales !== null && !opciones.includes(unidadesActuales)) opciones = [...opciones, unidadesActuales].sort((primero, segundo) => primero - segundo);
+      this.unitCache.set(key, opciones);
     }
-    return opts;
+    return opciones;
   }
 
   /* ------------------------- comida ------------------------- */
 
-  protected setNow(m: Meal): void {
-    m.foodTime = nowTime();
+  protected setNow(comida: Meal): void {
+    comida.foodTime = nowTime();
   }
 
-  protected addItem(m: Meal): void {
-    m.items.push({ id: uid(), name: '', quantity: '', rations: null });
+  protected addItem(comida: Meal): void {
+    comida.items.push({ id: uid(), name: '', quantity: '', rations: null });
   }
 
   /** Texto corto de una cantidad de raciones (cabe en el móvil): «0 rac.», «½ rac.», «1 rac.», «1½ rac.»… */
-  protected rationLabel(n: number): string {
-    const whole = Math.floor(n);
-    const half = n - whole === 0.5;
-    if (!half && n !== whole) return `${fmtNum(n, 2)} rac.`;
+  protected rationLabel(cantidad: number): string {
+    const whole = Math.floor(cantidad);
+    const half = cantidad - whole === 0.5;
+    if (!half && cantidad !== whole) return `${formatearNumero(cantidad, 2)} rac.`;
     return `${half ? (whole ? `${whole}½` : '½') : whole} rac.`;
   }
 
-  private readonly rationBase = Array.from({ length: 25 }, (_, i) => i * 0.5); // 0 … 12 raciones
+  private readonly rationBase = Array.from({ length: 25 }, (_, indice) => indice * 0.5); // 0 … 12 raciones
 
   /** Opciones del selector de raciones (de media en media). Si el alimento trae otro valor, también se ofrece. */
   protected rationOptions(it: FoodEntry): number[] {
-    const cur = it.rations;
-    if (typeof cur === 'number' && !this.rationBase.includes(cur)) return [...this.rationBase, cur].sort((a, b) => a - b);
+    const racionesActuales = it.rations;
+    if (typeof racionesActuales === 'number' && !this.rationBase.includes(racionesActuales)) return [...this.rationBase, racionesActuales].sort((primero, segundo) => primero - segundo);
     return this.rationBase;
   }
 
   /** Raciones previstas para esta comida (Ajustes), o null si no se ha configurado nada. */
-  protected plan(m: Meal): (RationPlan & { total: number }) | null {
-    const p = this.data.settings().injections.find((i) => i.id === m.injectionId)?.plan;
+  protected plan(comida: Meal): (RationPlan & { total: number }) | null {
+    const planRaciones = this.data.settings().injections.find((pauta) => pauta.id === comida.injectionId)?.plan;
     // se enseña si hay algo previsto, pero el total es el de HIDRATOS (harinas + fruta): las verduras no cuentan
-    return p && planTotal(p) > 0 ? { ...p, total: planCarbs(p) } : null;
+    return planRaciones && planTotal(planRaciones) > 0 ? { ...planRaciones, total: planCarbs(planRaciones) } : null;
   }
 
   /** Gramos de un alimento del catálogo que equivalen a una ración (null si no tiene hidratos). */
-  protected foodRationGrams(f: { carbsPer100g: number }): number | null {
-    return f.carbsPer100g > 0 ? (this.gramsPerRation() * 100) / f.carbsPer100g : null;
+  protected foodRationGrams(alimento: { carbsPer100g: number }): number | null {
+    return alimento.carbsPer100g > 0 ? (this.gramsPerRation() * 100) / alimento.carbsPer100g : null;
   }
 
   /** Equivalencia en gramos del alimento escrito (si está en el catálogo): «1 ración de Pasta cocida = 40 g · 2 rac. ≈ 80 g». */
   protected foodHint(it: FoodEntry): string | null {
-    const f = findFood(it.name ?? '', this.data.foods());
-    if (!f) return null;
-    const g = this.foodRationGrams(f);
-    if (g === null) return `${f.name}: sin hidratos, no suma raciones.`;
-    let t = `1 ración de ${f.name} = ${fmtNum(g, 0)} g`;
-    if (typeof it.rations === 'number' && it.rations > 0 && it.rations !== 1) t += ` · ${this.rationLabel(it.rations)} ≈ ${fmtNum(it.rations * g, 0)} g`;
-    return t;
+    const alimento = findFood(it.name ?? '', this.data.foods());
+    if (!alimento) return null;
+    const gramos = this.foodRationGrams(alimento);
+    if (gramos === null) return `${alimento.name}: sin hidratos, no suma raciones.`;
+    let texto = `1 ración de ${alimento.name} = ${formatearNumero(gramos, 0)} g`;
+    if (typeof it.rations === 'number' && it.rations > 0 && it.rations !== 1) texto += ` · ${this.rationLabel(it.rations)} ≈ ${formatearNumero(it.rations * gramos, 0)} g`;
+    return texto;
   }
 
   /** Raciones de hidratos de la comida (los alimentos sin hidratos del catálogo, como el brócoli, no suman). */
-  protected rationsTotal(m: Meal): number {
-    return mealRations(m, this.data.foods());
+  protected rationsTotal(comida: Meal): number {
+    return mealRations(comida, this.data.foods());
   }
 
   protected gramsPerRation(): number {
     return this.data.settings().gramsPerRation || 10;
   }
 
-  protected removeItem(m: Meal, it: FoodEntry): void {
-    m.items = m.items.filter((x) => x.id !== it.id);
+  protected removeItem(comida: Meal, it: FoodEntry): void {
+    comida.items = comida.items.filter((otraEntrada) => otraEntrada.id !== it.id);
   }
 
   /* ------------------------- mediciones intermedias ------------------------- */
 
   /** Las mediciones intermedias se cuelgan de las comidas de rápida (la lenta no tiene). */
-  protected canHaveExtras(m: Meal): boolean {
-    return m.kind !== 'lenta';
+  protected canHaveExtras(comida: Meal): boolean {
+    return comida.kind !== 'lenta';
   }
 
-  protected extrasFor(d: DayRecord, m: Meal): ExtraReading[] {
+  protected extrasFor(dia: DayRecord, comida: Meal): ExtraReading[] {
     // sin ordenar aquí: si la lista se reordenara mientras se teclea la hora, la tarjeta cambiaría de sitio y se perdería el foco (ver sortExtras)
-    return d.extras.filter((x) => x.afterInjectionId === m.injectionId);
+    return dia.extras.filter((medicion) => medicion.afterInjectionId === comida.injectionId);
   }
 
   /** Mediciones de madrugada o previas al desayuno (no cuelgan de ninguna comida). */
-  protected preExtras(d: DayRecord): ExtraReading[] {
-    return d.extras.filter((x) => x.afterInjectionId === PRE_ID);
+  protected preExtras(dia: DayRecord): ExtraReading[] {
+    return dia.extras.filter((medicion) => medicion.afterInjectionId === PRE_ID);
   }
 
   /**
    * Ordena las mediciones por hora, pero solo cuando se sale de la tarjeta (no al teclear): reordenar mientras se escribe
    * movía la tarjeta en el DOM, el campo perdía el foco y la hora tecleada se quedaba a medias.
    */
-  protected sortExtras(d: DayRecord, ev: FocusEvent): void {
-    const card = ev.currentTarget as HTMLElement | null;
-    const to = ev.relatedTarget as Node | null;
+  protected sortExtras(dia: DayRecord, evento: FocusEvent): void {
+    const card = evento.currentTarget as HTMLElement | null;
+    const to = evento.relatedTarget as Node | null;
     if (card && to && card.contains(to)) return; // sigue dentro de la misma tarjeta
-    const sorted = [...d.extras].sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
-    if (sorted.some((x, i) => x !== d.extras[i])) d.extras = sorted;
+    const sorted = [...dia.extras].sort((primero, segundo) => (primero.time || '99:99').localeCompare(segundo.time || '99:99'));
+    if (sorted.some((medicion, indice) => medicion !== dia.extras[indice])) dia.extras = sorted;
   }
 
-  protected addPre(d: DayRecord): void {
-    this.pushExtra(d, PRE_ID);
+  protected addPre(dia: DayRecord): void {
+    this.pushExtra(dia, PRE_ID);
   }
 
-  protected addExtra(d: DayRecord, m: Meal): void {
-    this.pushExtra(d, m.injectionId);
+  protected addExtra(dia: DayRecord, comida: Meal): void {
+    this.pushExtra(dia, comida.injectionId);
   }
 
-  private pushExtra(d: DayRecord, afterInjectionId: string): void {
-    d.extras.push({
+  private pushExtra(dia: DayRecord, afterInjectionId: string): void {
+    dia.extras.push({
       id: uid(),
       afterInjectionId,
       source: 'capilar',
@@ -426,14 +426,14 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
     void this.goTo(this.date());
   }
 
-  protected removeExtra(d: DayRecord, x: ExtraReading): void {
-    if (confirm('¿Eliminar esta medición?')) d.extras = d.extras.filter((e) => e.id !== x.id);
+  protected removeExtra(dia: DayRecord, medicion: ExtraReading): void {
+    if (confirm('¿Eliminar esta medición?')) dia.extras = dia.extras.filter((otraMedicion) => otraMedicion.id !== medicion.id);
   }
 
   /* ------------------------- actividad física ------------------------- */
 
-  protected addActivity(d: DayRecord): void {
-    const a: Activity = {
+  protected addActivity(dia: DayRecord): void {
+    const actividad: Activity = {
       id: uid(),
       start: this.isToday() ? nowTime() : '',
       end: '',
@@ -444,14 +444,14 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
       supplementDetail: '',
       incident: '',
     };
-    d.activities.push(a);
+    dia.activities.push(actividad);
   }
 
-  protected removeActivity(d: DayRecord, a: Activity): void {
-    if (confirm('¿Eliminar esta actividad?')) d.activities = d.activities.filter((x) => x.id !== a.id);
+  protected removeActivity(dia: DayRecord, actividad: Activity): void {
+    if (confirm('¿Eliminar esta actividad?')) dia.activities = dia.activities.filter((otraActividad) => otraActividad.id !== actividad.id);
   }
 
-  protected setActivityNow(a: Activity, field: 'start' | 'end'): void {
-    a[field] = nowTime();
+  protected setActivityNow(actividad: Activity, field: 'start' | 'end'): void {
+    actividad[field] = nowTime();
   }
 }

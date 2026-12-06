@@ -32,13 +32,13 @@ export class App implements OnInit {
   protected readonly joinCode = signal(joinCodeOf(location.pathname));
 
   constructor() {
-    this.router.events.subscribe((e) => {
-      if (e instanceof NavigationEnd) this.joinCode.set(joinCodeOf(e.urlAfterRedirects));
+    this.router.events.subscribe((evento) => {
+      if (evento instanceof NavigationEnd) this.joinCode.set(joinCodeOf(evento.urlAfterRedirects));
     });
     // En cuanto hay sesión (o modo local) cargamos configuración y alimentos.
     effect(() => {
-      const s = this.auth.status();
-      if (s === 'signedIn' || s === 'local') {
+      const estado = this.auth.status();
+      if (estado === 'signedIn' || estado === 'local') {
         untracked(() => {
           void this.data.init();
           if (this.auth.isAdmin()) void this.users.load().catch(() => undefined);
@@ -72,6 +72,6 @@ export class App implements OnInit {
   }
 
   protected viewingName(): string {
-    return this.users.kidLabel(this.users.spaces().find((u) => u.uid === this.data.viewUid()));
+    return this.users.kidLabel(this.users.spaces().find((espacio) => espacio.uid === this.data.viewUid()));
   }
 }
