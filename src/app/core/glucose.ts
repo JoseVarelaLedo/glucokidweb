@@ -8,8 +8,8 @@ export interface GlucoseInfo {
   icon: string;
 }
 
-const UP: Arrow[] = ['up', 'upRight'];
-const DOWN: Arrow[] = ['down', 'downRight'];
+const FLECHAS_ASCENDENTES: Arrow[] = ['up', 'upRight'];
+const FLECHAS_DESCENDENTES: Arrow[] = ['down', 'downRight'];
 
 /**
  * Clasificación según las reglas pedidas:
@@ -25,10 +25,10 @@ export function classify(value: number | null | undefined, arrow: Arrow | null |
   if (value === null || value === undefined || Number.isNaN(value)) return null;
   if (value < 70) return { cls: 'hipo', label: 'Hipoglucemia', icon: '⚠' };
   if (value > 350) return { cls: 'hiper', label: 'Hiperglucemia', icon: '⚠' };
-  if (value > 180 && arrow && UP.includes(arrow)) {
+  if (value > 180 && arrow && FLECHAS_ASCENDENTES.includes(arrow)) {
     return { cls: 'tendHiper', label: 'Tendencia a hiperglucemia', icon: '↗' };
   }
-  if (value <= 100 && arrow && DOWN.includes(arrow)) {
+  if (value <= 100 && arrow && FLECHAS_DESCENDENTES.includes(arrow)) {
     return { cls: 'tendHipo', label: 'Tendencia a hipoglucemia', icon: '↘' };
   }
   if (value >= 80 && value <= 180 && arrow === 'flat') {
@@ -40,9 +40,9 @@ export function classify(value: number | null | undefined, arrow: Arrow | null |
 
 function allReadings(day: DayRecord): Reading[] {
   const out: Reading[] = [];
-  for (const m of day.meals) out.push(m.before, m.after);
-  for (const x of day.extras) out.push(x);
-  for (const a of day.activities) out.push(a.before, a.after);
+  for (const comida of day.meals) out.push(comida.before, comida.after);
+  for (const lecturaExtra of day.extras) out.push(lecturaExtra);
+  for (const actividad of day.activities) out.push(actividad.before, actividad.after);
   return out;
 }
 
@@ -52,13 +52,13 @@ export function dayMark(day: DayRecord): DayMark {
     day.extras.length > 0 ||
     day.activities.length > 0 ||
     day.meals.some(
-      (m) => m.before.value !== null || m.before.units !== null || m.items.length > 0 || m.after.value !== null,
+      (comida) => comida.before.value !== null || comida.before.units !== null || comida.items.length > 0 || comida.after.value !== null,
     );
   let worst: DayMark['worst'] = null;
-  for (const r of allReadings(day)) {
-    const c = classify(r.value, r.arrow);
-    if (c?.cls === 'hipo') return { hasData, worst: 'hipo' };
-    if (c?.cls === 'hiper') worst = 'hiper';
+  for (const lectura of allReadings(day)) {
+    const clasificacion = classify(lectura.value, lectura.arrow);
+    if (clasificacion?.cls === 'hipo') return { hasData, worst: 'hipo' };
+    if (clasificacion?.cls === 'hiper') worst = 'hiper';
   }
   return { hasData, worst };
 }

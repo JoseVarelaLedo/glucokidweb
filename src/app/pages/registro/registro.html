@@ -1,12 +1,12 @@
 <datalist id="activity-dl">
-  @for (a of activitySuggestions; track a) {
-    <option [value]="a"></option>
+  @for (actividad of activitySuggestions; track actividad) {
+    <option [value]="actividad"></option>
   }
 </datalist>
 
 <div class="view-tabs" role="tablist" aria-label="Vista del registro">
-  @for (v of views; track v.key) {
-    <button type="button" role="tab" [attr.aria-selected]="view() === v.key" [class.on]="view() === v.key" (click)="view.set(v.key)">{{ v.label }}</button>
+  @for (vista of views; track vista.key) {
+    <button type="button" role="tab" [attr.aria-selected]="view() === vista.key" [class.on]="view() === vista.key" (click)="view.set(vista.key)">{{ vista.label }}</button>
   }
 </div>
 
@@ -29,7 +29,7 @@
         aria-label="Abrir o cerrar el calendario"
       >
         <strong>{{ dateLabel() }}</strong>
-        <span class="muted">{{ isToday() ? 'Hoy' : isClosedDay_() ? 'Día cerrado' : 'Día futuro o reciente' }}@if (sensorDay(); as sd) { · sensor día {{ sd }} } · calendario ▾</span>
+        <span class="muted">{{ isToday() ? 'Hoy' : isClosedDay_() ? 'Día cerrado' : 'Día futuro o reciente' }}@if (sensorDay(); as diaSensor) { · sensor día {{ diaSensor }} } · calendario ▾</span>
       </button>
       <button type="button" class="icon-btn" (click)="shift(1)" aria-label="Día siguiente">›</button>
     </section>
@@ -53,9 +53,9 @@
       <p class="center muted pad">Cargando el día…</p>
     }
 
-    @if (day; as d) {
+    @if (day; as dia) {
      @if (locked()) {
-      <app-day-snapshot [day]="d" [gramsPerRation]="gramsPerRation()" [canUnlock]="canReopen()" (unlock)="reopen()" />
+      <app-day-snapshot [day]="dia" [gramsPerRation]="gramsPerRation()" [canUnlock]="canReopen()" (unlock)="reopen()" />
      } @else {
       @if (isClosedDay_()) {
         <section class="card snap-banner" role="status">
@@ -67,10 +67,10 @@
         </section>
       }
       <ng-template #extraCard let-x let-title="title">
-                <div class="card extra" (focusout)="sortExtras(d, $event)">
+                <div class="card extra" (focusout)="sortExtras(dia, $event)">
                   <div class="row between">
                     <strong>{{ title }}</strong>
-                    <button type="button" class="icon-btn danger" (click)="removeExtra(d, x)" aria-label="Eliminar medición">×</button>
+                    <button type="button" class="icon-btn danger" (click)="removeExtra(dia, x)" aria-label="Eliminar medición">×</button>
                   </div>
                   <div class="seg" role="radiogroup" aria-label="Tipo de medición">
                     <button type="button" role="radio" [class.on]="x.source === 'capilar'" [attr.aria-checked]="x.source === 'capilar'" (click)="x.source = 'capilar'">Capilar</button>
@@ -89,110 +89,110 @@
       </ng-template>
 
       <section class="pre-meal extras" aria-label="Mediciones de madrugada o antes del desayuno">
-        @for (x of preExtras(d); track x.id) {
-          <ng-container *ngTemplateOutlet="extraCard; context: { $implicit: x, title: 'Medición de madrugada / antes del desayuno' }" />
+        @for (extra of preExtras(dia); track extra.id) {
+          <ng-container *ngTemplateOutlet="extraCard; context: { $implicit: extra, title: 'Medición de madrugada / antes del desayuno' }" />
         }
-        <button type="button" class="btn ghost" (click)="addPre(d)">+ Medición antes del desayuno</button>
+        <button type="button" class="btn ghost" (click)="addPre(dia)">+ Medición antes del desayuno</button>
       </section>
 
       <div class="meals">
-        @for (m of d.meals; track m.injectionId) {
+        @for (comida of dia.meals; track comida.injectionId) {
           <article class="block">
-            <div class="card meal" [class.open]="isOpen(m)">
-              <button type="button" class="meal-head" (click)="toggleOpen(m)" [attr.aria-expanded]="isOpen(m)">
-                <span class="meal-name">{{ m.name }}</span>
+            <div class="card meal" [class.open]="isOpen(comida)">
+              <button type="button" class="meal-head" (click)="toggleOpen(comida)" [attr.aria-expanded]="isOpen(comida)">
+                <span class="meal-name">{{ comida.name }}</span>
                 <span class="chips">
-                  @if (isIdleOptional(m)) {
+                  @if (isIdleOptional(comida)) {
                     <span class="chip">Opcional · sin usar</span>
-                  } @else if (missing(m).length) {
-                    <span class="chip warn">Faltan {{ missing(m).join(', ') }}</span>
+                  } @else if (missing(comida).length) {
+                    <span class="chip warn">Faltan {{ missing(comida).join(', ') }}</span>
                   } @else {
                     <span class="chip ok">Completo</span>
                   }
-                  @if (m.before.units !== null) {
-                    <span class="chip">{{ fmt(m.before.units) }} U</span>
+                  @if (comida.before.units !== null) {
+                    <span class="chip">{{ formatoNumero(comida.before.units) }} U</span>
                   }
-                  @if (m.before.value !== null) {
-                    <span class="chip">{{ m.before.value }} mg/dL</span>
+                  @if (comida.before.value !== null) {
+                    <span class="chip">{{ comida.before.value }} mg/dL</span>
                   }
                 </span>
                 <span class="chev" aria-hidden="true">▾</span>
               </button>
 
-              @if (isOpen(m)) {
+              @if (isOpen(comida)) {
                 <div class="meal-body">
-                  <h4>{{ m.kind === 'lenta' ? 'Administración' : 'Antes de comer' }} <span class="req-note">* obligatorio</span></h4>
-                  <app-reading-editor [reading]="m.before" [required]="true" [hintDate]="date()" />
-                  <div class="field" [class.missing]="m.before.units === null">
-                    <label [attr.for]="'u-' + m.injectionId">Unidades a administrar <span class="req">*</span></label>
-                    <select [id]="'u-' + m.injectionId" [(ngModel)]="m.before.units">
+                  <h4>{{ comida.kind === 'lenta' ? 'Administración' : 'Antes de comer' }} <span class="req-note">* obligatorio</span></h4>
+                  <app-reading-editor [reading]="comida.before" [required]="true" [hintDate]="date()" />
+                  <div class="field" [class.missing]="comida.before.units === null">
+                    <label [attr.for]="'u-' + comida.injectionId">Unidades a administrar <span class="req">*</span></label>
+                    <select [id]="'u-' + comida.injectionId" [(ngModel)]="comida.before.units">
                       <option [ngValue]="null">Elegir…</option>
-                      @for (u of unitOptions(m); track u) {
-                        <option [ngValue]="u">{{ fmt(u) }} U</option>
+                      @for (unidades of unitOptions(comida); track unidades) {
+                        <option [ngValue]="unidades">{{ formatoNumero(unidades) }} U</option>
                       }
                     </select>
-                    @if (defaultUnits(m); as du) {
-                      <p class="muted small">Propuesta habitual: {{ fmt(du) }} U (se cambia en Ajustes).</p>
+                    @if (defaultUnits(comida); as unidadesPorDefecto) {
+                      <p class="muted small">Propuesta habitual: {{ formatoNumero(unidadesPorDefecto) }} U (se cambia en Ajustes).</p>
                     }
                   </div>
 
-                  @if (m.kind === 'rapida') {
+                  @if (comida.kind === 'rapida') {
                     <h4>Comida</h4>
-                    @if (plan(m); as p) {
+                    @if (plan(comida); as plan) {
                       <p class="plan muted small">
                         Raciones previstas:
-                        @if (p.harinas) { <span class="chip">Harinas {{ fmt(p.harinas) }}</span> }
-                        @if (p.verduras) { <span class="chip">Verduras {{ fmt(p.verduras) }}</span> }
-                        @if (p.fruta) { <span class="chip">Fruta {{ fmt(p.fruta) }}</span> }
-                        · hidratos: {{ fmt(p.total) }} raciones (≈ {{ fmt(p.total * gramsPerRation(), 0) }} g; las verduras no cuentan). Se cambia en Ajustes.
+                        @if (plan.harinas) { <span class="chip">Harinas {{ formatoNumero(plan.harinas) }}</span> }
+                        @if (plan.verduras) { <span class="chip">Verduras {{ formatoNumero(plan.verduras) }}</span> }
+                        @if (plan.fruta) { <span class="chip">Fruta {{ formatoNumero(plan.fruta) }}</span> }
+                        · hidratos: {{ formatoNumero(plan.total) }} raciones (≈ {{ formatoNumero(plan.total * gramsPerRation(), 0) }} g; las verduras no cuentan). Se cambia en Ajustes.
                       </p>
                     }
                     <div class="field">
-                      <label [attr.for]="'ft-' + m.injectionId">Hora a la que va a comer</label>
+                      <label [attr.for]="'ft-' + comida.injectionId">Hora a la que va a comer</label>
                       <div class="inline">
-                        <input [id]="'ft-' + m.injectionId" type="time" [(ngModel)]="m.foodTime" />
-                        <button type="button" class="chip-btn" (click)="setNow(m)">Ahora</button>
+                        <input [id]="'ft-' + comida.injectionId" type="time" [(ngModel)]="comida.foodTime" />
+                        <button type="button" class="chip-btn" (click)="setNow(comida)">Ahora</button>
                       </div>
                     </div>
-                    <app-wait-hint [day]="d" [meal]="m" />
-                    @for (it of m.items; track it.id) {
+                    <app-wait-hint [day]="dia" [meal]="comida" />
+                    @for (alimentoComida of comida.items; track alimentoComida.id) {
                       <div class="item-row">
-                        <app-food-picker [foods]="data.foods()" [gramsPerRation]="gramsPerRation()" [(value)]="it.name" />
-                        <select aria-label="Raciones" [ngModel]="it.rations ?? null" (ngModelChange)="it.rations = $event">
+                        <app-food-picker [foods]="data.foods()" [gramsPerRation]="gramsPerRation()" [(value)]="alimentoComida.name" />
+                        <select aria-label="Raciones" [ngModel]="alimentoComida.rations ?? null" (ngModelChange)="alimentoComida.rations = $event">
                           <option [ngValue]="null">Raciones…</option>
-                          @for (n of rationOptions(it); track n) {
-                            <option [ngValue]="n">{{ rationLabel(n) }}</option>
+                          @for (raciones of rationOptions(alimentoComida); track raciones) {
+                            <option [ngValue]="raciones">{{ rationLabel(raciones) }}</option>
                           }
                         </select>
-                        <button type="button" class="icon-btn danger" (click)="removeItem(m, it)" aria-label="Quitar alimento">×</button>
+                        <button type="button" class="icon-btn danger" (click)="removeItem(comida, alimentoComida)" aria-label="Quitar alimento">×</button>
                       </div>
-                      @if (foodHint(it); as hint) {
+                      @if (foodHint(alimentoComida); as hint) {
                         <p class="muted small food-hint">{{ hint }}</p>
                       }
-                      @if (it.rations == null && it.quantity) {
-                        <p class="muted small">Cantidad anotada antes: {{ it.quantity }}. Elige las raciones para que cuente en la previsión.</p>
+                      @if (alimentoComida.rations == null && alimentoComida.quantity) {
+                        <p class="muted small">Cantidad anotada antes: {{ alimentoComida.quantity }}. Elige las raciones para que cuente en la previsión.</p>
                       }
                     }
-                    @if (m.items.length) {
+                    @if (comida.items.length) {
                       <p class="muted small">
-                        Anotado: <strong>{{ fmt(rationsTotal(m)) }}</strong> raciones de hidratos (≈ {{ fmt(rationsTotal(m) * gramsPerRation(), 0) }} g de hidratos).
+                        Anotado: <strong>{{ formatoNumero(rationsTotal(comida)) }}</strong> raciones (≈ {{ formatoNumero(rationsTotal(comida) * gramsPerRation(), 0) }} g de hidratos).
                       </p>
                     }
-                    <button type="button" class="btn ghost" (click)="addItem(m)">+ Añadir alimento</button>
+                    <button type="button" class="btn ghost" (click)="addItem(comida)">+ Añadir alimento</button>
 
                     <h4>Al terminar de comer</h4>
-                    <app-reading-editor [reading]="m.after" [hintDate]="date()" />
+                    <app-reading-editor [reading]="comida.after" [hintDate]="date()" />
                   }
                 </div>
               }
             </div>
 
-            @if (canHaveExtras(m)) {
+            @if (canHaveExtras(comida)) {
             <div class="extras">
-              @for (x of extrasFor(d, m); track x.id) {
-                <ng-container *ngTemplateOutlet="extraCard; context: { $implicit: x, title: 'Medición post ' + m.name.toLowerCase() }" />
+              @for (extra of extrasFor(dia, comida); track extra.id) {
+                <ng-container *ngTemplateOutlet="extraCard; context: { $implicit: extra, title: 'Medición post ' + comida.name.toLowerCase() }" />
               }
-              <button type="button" class="btn ghost" (click)="addExtra(d, m)">+ Medición post {{ m.name.toLowerCase() }}</button>
+              <button type="button" class="btn ghost" (click)="addExtra(dia, comida)">+ Medición post {{ comida.name.toLowerCase() }}</button>
             </div>
             }
           </article>
@@ -202,58 +202,58 @@
       <section class="activities">
         <div class="section-head">
           <h3>Actividad física</h3>
-          <button type="button" class="btn ghost" (click)="addActivity(d)">+ Añadir actividad</button>
+          <button type="button" class="btn ghost" (click)="addActivity(dia)">+ Añadir actividad</button>
         </div>
 
-        @for (a of d.activities; track a.id) {
+        @for (actividad of dia.activities; track actividad.id) {
           <article class="card activity">
             <div class="row between">
               <strong>Actividad</strong>
-              <button type="button" class="icon-btn danger" (click)="removeActivity(d, a)" aria-label="Eliminar actividad">×</button>
+              <button type="button" class="icon-btn danger" (click)="removeActivity(dia, actividad)" aria-label="Eliminar actividad">×</button>
             </div>
 
             <div class="field">
-              <label [attr.for]="'at-' + a.id">Tipo de actividad</label>
-              <input [id]="'at-' + a.id" type="text" list="activity-dl" placeholder="Fútbol, natación…" [(ngModel)]="a.type" />
+              <label [attr.for]="'at-' + actividad.id">Tipo de actividad</label>
+              <input [id]="'at-' + actividad.id" type="text" list="activity-dl" placeholder="Fútbol, natación…" [(ngModel)]="actividad.type" />
             </div>
 
             <div class="two-cols">
               <div class="field">
-                <label [attr.for]="'as-' + a.id">Desde</label>
+                <label [attr.for]="'as-' + actividad.id">Desde</label>
                 <div class="inline">
-                  <input [id]="'as-' + a.id" type="time" [(ngModel)]="a.start" />
-                  <button type="button" class="chip-btn" (click)="setActivityNow(a, 'start')">Ahora</button>
+                  <input [id]="'as-' + actividad.id" type="time" [(ngModel)]="actividad.start" />
+                  <button type="button" class="chip-btn" (click)="setActivityNow(actividad, 'start')">Ahora</button>
                 </div>
               </div>
               <div class="field">
-                <label [attr.for]="'ae-' + a.id">Hasta</label>
+                <label [attr.for]="'ae-' + actividad.id">Hasta</label>
                 <div class="inline">
-                  <input [id]="'ae-' + a.id" type="time" [(ngModel)]="a.end" />
-                  <button type="button" class="chip-btn" (click)="setActivityNow(a, 'end')">Ahora</button>
+                  <input [id]="'ae-' + actividad.id" type="time" [(ngModel)]="actividad.end" />
+                  <button type="button" class="chip-btn" (click)="setActivityNow(actividad, 'end')">Ahora</button>
                 </div>
               </div>
             </div>
 
             <h4>Antes de empezar</h4>
-            <app-reading-editor [reading]="a.before" [showTime]="false" [hintDate]="date()" />
+            <app-reading-editor [reading]="actividad.before" [showTime]="false" [hintDate]="date()" />
 
             <h4>Al terminar</h4>
-            <app-reading-editor [reading]="a.after" [showTime]="false" [hintDate]="date()" />
+            <app-reading-editor [reading]="actividad.after" [showTime]="false" [hintDate]="date()" />
 
             <label class="check">
-              <input type="checkbox" [(ngModel)]="a.supplemented" />
+              <input type="checkbox" [(ngModel)]="actividad.supplemented" />
               Se ha suplementado con comida durante el ejercicio
             </label>
-            @if (a.supplemented) {
+            @if (actividad.supplemented) {
               <div class="field">
-                <label [attr.for]="'asd-' + a.id">¿Qué y cuánto?</label>
-                <input [id]="'asd-' + a.id" type="text" placeholder="Ej.: 1 zumo pequeño" [(ngModel)]="a.supplementDetail" />
+                <label [attr.for]="'asd-' + actividad.id">¿Qué y cuánto?</label>
+                <input [id]="'asd-' + actividad.id" type="text" placeholder="Ej.: 1 zumo pequeño" [(ngModel)]="actividad.supplementDetail" />
               </div>
             }
 
             <div class="field">
-              <label [attr.for]="'ai-' + a.id">Incidencias</label>
-              <textarea [id]="'ai-' + a.id" rows="2" placeholder="Hipoglucemia, molestias, cambio de plan…" [(ngModel)]="a.incident"></textarea>
+              <label [attr.for]="'ai-' + actividad.id">Incidencias</label>
+              <textarea [id]="'ai-' + actividad.id" rows="2" placeholder="Hipoglucemia, molestias, cambio de plan…" [(ngModel)]="actividad.incident"></textarea>
             </div>
           </article>
         } @empty {
@@ -266,7 +266,7 @@
           {{ curveOpen() ? 'Ocultar la curva de glucemia' : 'Ver la curva de glucemia del día' }}
         </button>
         @if (curveOpen()) {
-          <app-day-curve [day]="d" />
+          <app-day-curve [day]="dia" />
         }
       </section>
      }

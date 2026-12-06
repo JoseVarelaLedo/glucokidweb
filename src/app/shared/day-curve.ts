@@ -5,8 +5,8 @@ import { ResidualAiService } from '../core/residual-ai.service';
 import { DataService } from '../core/data.service';
 import { FoodPatterns, foodPatterns } from '../core/food-patterns';
 import { DayRecord } from '../core/models';
-import { DayAnalysis, Level, PatternFinding, analyzeDay, analyzePatterns, fmtTime, mealCarbs, modelFit, residualHook } from '../core/predict';
-import { addDays, canon, fmtNum } from '../core/util';
+import { DayAnalysis, Level, PatternFinding, analyzeDay, analyzePatterns, formatearHora, mealCarbs, modelFit, residualHook } from '../core/predict';
+import { addDays, jsonCanonico, formatearNumero } from '../core/util';
 import { GlucoseChart } from './glucose-chart';
 
 const LEVEL_ICON: Record<Level, string> = { alerta: '⚠', atencion: '!', info: 'i', ok: '✓' };
@@ -23,58 +23,58 @@ const CONF: Record<'alta' | 'media' | 'baja', string> = { alta: 'Fiabilidad alta
   template: `
     <section class="card day-curve" aria-label="Curva de glucemia del día">
       <h3>Curva de glucemia</h3>
-      @if (ai.notice()) {
+      @if (iaResiduos.notice()) {
         <p class="rec info">
           <span class="rec-ic" aria-hidden="true">i</span>
           Hay datos suficientes para probar la corrección con inteligencia artificial (TensorFlow.js), que es opcional y está desactivada. Puedes activarla en Ajustes.
-          <button type="button" class="btn ghost small" (click)="ai.dismiss()">Entendido</button>
+          <button type="button" class="btn ghost small" (click)="iaResiduos.dismiss()">Entendido</button>
         </p>
       }
       <app-glucose-chart [analysis]="analysis()" [sensor]="day().sensor" [bands]="bands()" />
 
       <dl class="summary tight">
-        <div><dt>Insulina rápida</dt><dd>{{ fmt(totals().rapid) }} U</dd></div>
-        <div><dt>Insulina lenta</dt><dd>{{ fmt(totals().lenta) }} U</dd></div>
+        <div><dt>Insulina rápida</dt><dd>{{ formatoNumero(totals().rapid) }} U</dd></div>
+        <div><dt>Insulina lenta</dt><dd>{{ formatoNumero(totals().lenta) }} U</dd></div>
         <div>
           <dt>Hidratos anotados</dt>
           <dd>
-            {{ fmt(totals().carbs, 0) }} g
-            @if (totals().carbs > 0) { · {{ fmt(totals().carbs / gpr(), 1) }} rac. }
+            {{ formatoNumero(totals().carbs, 0) }} g
+            @if (totals().carbs > 0) { · {{ formatoNumero(totals().carbs / gramosPorRacion(), 1) }} rac. }
           </dd>
         </div>
-        @if (carbTarget(); as t) {
-          <div><dt>Referencia diaria</dt><dd>≈ {{ fmt(t, 0) }} g</dd></div>
+        @if (carbTarget(); as objetivoHidratos) {
+          <div><dt>Referencia diaria</dt><dd>≈ {{ formatoNumero(objetivoHidratos, 0) }} g</dd></div>
         }
       </dl>
       @if (totals().unknownFoods) {
         <p class="muted small">Algunos alimentos no se han podido contar (nombre fuera del catálogo o cantidad sin g/ml).</p>
       }
 
-      @if (ai.active()) {
+      @if (iaResiduos.active()) {
         <p class="muted small">La curva prevista incluye la corrección aprendida con TensorFlow.js (como máximo ±40 mg/dL). Puedes desactivarla en Ajustes.</p>
       }
-      @for (g of a().general; track $index) {
-        <p class="rec info"><span class="rec-ic" aria-hidden="true">i</span> {{ g.text }}</p>
+      @for (grupo of analisisCalculado().general; track $index) {
+        <p class="rec info"><span class="rec-ic" aria-hidden="true">i</span> {{ grupo.text }}</p>
       }
 
-      @for (e of a().episodes; track e.mealId) {
-        @if (e.points.length > 1 || e.recs.length) {
+      @for (episodio of analisisCalculado().episodes; track episodio.mealId) {
+        @if (episodio.points.length > 1 || episodio.recs.length) {
           <article class="episode">
             <header>
-              <strong>{{ e.name }}</strong>
-              <span class="muted small">desde las {{ fmtT(e.t0) }} · {{ e.g0 }} mg/dL</span>
-              @if (e.points.length > 1) {
-                <span class="chip" [class.warn]="e.confidence !== 'alta'">{{ conf(e.confidence) }}</span>
+              <strong>{{ episodio.name }}</strong>
+              <span class="muted small">desde las {{ formatoHora(episodio.t0) }} · {{ episodio.g0 }} mg/dL</span>
+              @if (episodio.points.length > 1) {
+                <span class="chip" [class.warn]="episodio.confidence !== 'alta'">{{ textoConfianza(episodio.confidence) }}</span>
               }
             </header>
-            @if (e.points.length > 1) {
+            @if (episodio.points.length > 1) {
               <p class="muted small">
-                Previsto: mínimo ≈ {{ fmt(e.nadir?.g, 0) }} mg/dL ({{ fmtT(e.nadir?.t ?? 0) }}) · máximo ≈ {{ fmt(e.peak?.g, 0) }} mg/dL ({{ fmtT(e.peak?.t ?? 0) }})
-                @if (e.meanDev !== null) { · desviación media {{ e.meanDev > 0 ? '+' : '' }}{{ fmt(e.meanDev, 0) }} mg/dL }
+                Previsto: mínimo ≈ {{ formatoNumero(episodio.nadir?.g, 0) }} mg/dL ({{ formatoHora(episodio.nadir?.t ?? 0) }}) · máximo ≈ {{ formatoNumero(episodio.peak?.g, 0) }} mg/dL ({{ formatoHora(episodio.peak?.t ?? 0) }})
+                @if (episodio.meanDev !== null) { · desviación media {{ episodio.meanDev > 0 ? '+' : '' }}{{ formatoNumero(episodio.meanDev, 0) }} mg/dL }
               </p>
             }
-            @for (r of e.recs; track $index) {
-              <p class="rec" [class]="'rec ' + r.level"><span class="rec-ic" aria-hidden="true">{{ icon(r.level) }}</span> {{ r.text }}</p>
+            @for (recomendacion of episodio.recs; track $index) {
+              <p class="rec" [class]="'rec ' + recomendacion.level"><span class="rec-ic" aria-hidden="true">{{ icon(recomendacion.level) }}</span> {{ recomendacion.text }}</p>
             }
           </article>
         }
@@ -84,19 +84,19 @@ const CONF: Record<'alta' | 'media' | 'baja', string> = { alta: 'Fiabilidad alta
         <button type="button" class="btn ghost" [disabled]="loadingPat()" (click)="loadPatterns()">
           {{ loadingPat() ? 'Analizando…' : 'Buscar patrones en los últimos 14 días' }}
         </button>
-        @if (patterns(); as p) {
-          @for (f of p.findings; track $index) {
-            <p class="rec" [class]="'rec ' + f.level"><span class="rec-ic" aria-hidden="true">{{ icon(f.level) }}</span> {{ f.text }}</p>
+        @if (patterns(); as patrones) {
+          @for (hallazgo of patrones.findings; track $index) {
+            <p class="rec" [class]="'rec ' + hallazgo.level"><span class="rec-ic" aria-hidden="true">{{ icon(hallazgo.level) }}</span> {{ hallazgo.text }}</p>
           }
-          <p class="muted small">Basado en {{ p.daysUsed }} día(s) con mediciones tras las comidas.</p>
-          @if (food(); as fp) {
-            @if (!fp.findings.length) {
+          <p class="muted small">Basado en {{ patrones.daysUsed }} día(s) con mediciones tras las comidas.</p>
+          @if (food(); as patronesAlimentos) {
+            @if (!patronesAlimentos.findings.length) {
               <p class="muted small">
-                Alimentos: {{ fp.episodes < 8 ? 'aún hay pocas comidas con alimentos y hora para buscar patrones por alimento.' : 'ningún alimento se repite con subidas o bajadas de glucemia de forma clara.' }}
+                Alimentos: {{ patronesAlimentos.episodes < 8 ? 'aún hay pocas comidas con alimentos y hora para buscar patrones por alimento.' : 'ningún alimento se repite con subidas o bajadas de glucemia de forma clara.' }}
               </p>
             }
             <p class="muted small">
-              Alimentos: {{ fp.episodes }} comidas valoradas ({{ fp.hyper }} con glucemia por encima de 180 y {{ fp.hypo }} por debajo de 70 en las 4 h siguientes).
+              Alimentos: {{ patronesAlimentos.episodes }} comidas valoradas ({{ patronesAlimentos.hyper }} con glucemia por encima de 180 y {{ patronesAlimentos.hypo }} por debajo de 70 en las 4 h siguientes).
               Son pistas, no causas: pueden influir la dosis, la cantidad, el ejercicio u otras cosas.
             </p>
           }
@@ -114,97 +114,97 @@ export class DayCurve implements DoCheck {
   private readonly data = inject(DataService);
   private readonly analysisSvc = inject(AnalysisService);
   private readonly calib = inject(CalibrationService);
-  protected readonly ai = inject(ResidualAiService);
+  protected readonly iaResiduos = inject(ResidualAiService);
   readonly day = input.required<DayRecord>();
 
-  protected readonly fmt = fmtNum;
-  protected readonly fmtT = fmtTime;
-  protected readonly icon = (l: Level) => LEVEL_ICON[l];
-  protected readonly conf = (c: 'alta' | 'media' | 'baja') => CONF[c];
+  protected readonly formatoNumero = formatearNumero;
+  protected readonly formatoHora = formatearHora;
+  protected readonly icon = (nivel: Level) => LEVEL_ICON[nivel];
+  protected readonly textoConfianza = (confianza: 'alta' | 'media' | 'baja') => CONF[confianza];
 
-  protected readonly a = signal<DayAnalysis>({ measured: [], doses: [], episodes: [], general: [], ready: false });
-  protected readonly analysis = computed(() => this.a());
+  protected readonly analisisCalculado = signal<DayAnalysis>({ measured: [], doses: [], episodes: [], general: [], ready: false });
+  protected readonly analysis = computed(() => this.analisisCalculado());
   /** Errores pasados de la previsión (últimos 180 días) para dibujar la banda de incertidumbre. */
   protected readonly bands = computed(() => this.analysisSvc.bands());
   protected readonly patterns = signal<{ findings: PatternFinding[]; daysUsed: number } | null>(null);
   protected readonly loadingPat = signal(false);
   protected readonly food = signal<FoodPatterns | null>(null);
 
-  private snap = '';
-  private setSnap = '';
+  private huellaAnalisis = '';
+  private huellaAjustes = '';
   private ensured = '';
 
   ngDoCheck(): void {
     // El día se edita "in situ": recalculamos cuando cambia su contenido o la configuración.
-    const s = this.data.settings();
+    const ajustes = this.data.settings();
     // el ajuste aprendido de las curvas del sensor (se carga con el historial) también cambia la previsión
     const uid = this.data.viewUid();
     if (this.ensured !== uid) {
       this.ensured = uid;
       void this.calib.ensure(); // carga el historial una vez por niño: de él sale el ajuste de la previsión
     }
-    const setKey = canon([s.isf, s.model, s.gramsPerRation, s.unitsPerRation]);
-    if (setKey !== this.setSnap) {
-      this.setSnap = setKey;
+    const setKey = jsonCanonico([ajustes.isf, ajustes.model, ajustes.gramsPerRation, ajustes.unitsPerRation]);
+    if (setKey !== this.huellaAjustes) {
+      this.huellaAjustes = setKey;
       this.calib.refit(); // si cambian el factor o la ratio, el ajuste anterior ya no vale
     }
-    const key = canon([this.day(), s.isf, s.model, s.gramsPerRation, s.unitsPerRation, s.targetGlucose, this.data.foods().length, modelFit(), this.ai.version()]);
-    if (key === this.snap) return;
-    this.snap = key;
-    const a = analyzeDay(this.day(), s, this.data.foods(), modelFit(), residualHook());
-    this.a.set(a);
+    const key = jsonCanonico([this.day(), ajustes.isf, ajustes.model, ajustes.gramsPerRation, ajustes.unitsPerRation, ajustes.targetGlucose, this.data.foods().length, modelFit(), this.iaResiduos.version()]);
+    if (key === this.huellaAnalisis) return;
+    this.huellaAnalisis = key;
+    const analisis = analyzeDay(this.day(), ajustes, this.data.foods(), modelFit(), residualHook());
+    this.analisisCalculado.set(analisis);
     // la banda necesita el historial: se carga una vez por sesión, solo si hay alguna curva prevista que dibujar
-    if (a.episodes.some((e) => e.points.length > 1) && !this.calib.error()) void this.analysisSvc.ensure();
+    if (analisis.episodes.some((episodio) => episodio.points.length > 1) && !this.calib.error()) void this.analysisSvc.ensure();
   }
 
-  protected gpr(): number {
+  protected gramosPorRacion(): number {
     return this.data.settings().gramsPerRation || 10;
   }
 
   protected totals() {
-    const d = this.day();
+    const dia = this.day();
     const foods = this.data.foods();
     let rapid = 0;
     let lenta = 0;
     let carbs = 0;
     let unknownFoods = 0;
-    for (const m of d.meals) {
-      if (m.kind === 'lenta') lenta += m.before.units ?? 0;
+    for (const comida of dia.meals) {
+      if (comida.kind === 'lenta') lenta += comida.before.units ?? 0;
       else {
-        rapid += m.before.units ?? 0;
-        const c = mealCarbs(m, foods, this.gpr());
-        carbs += c.grams;
-        unknownFoods += c.unknown.length;
+        rapid += comida.before.units ?? 0;
+        const hidratosComida = mealCarbs(comida, foods, this.gramosPorRacion());
+        carbs += hidratosComida.grams;
+        unknownFoods += hidratosComida.unknown.length;
       }
     }
-    carbs += d.extras.reduce((acc, x) => acc + (x.extraRations ?? 0) * this.gpr(), 0);
+    carbs += dia.extras.reduce((acumulado, lecturaExtra) => acumulado + (lecturaExtra.extraRations ?? 0) * this.gramosPorRacion(), 0);
     return { rapid, lenta, carbs, unknownFoods };
   }
 
   protected carbTarget(): number | null {
-    const s = this.data.settings();
-    if (!s.dailyCalories || s.dailyCalories <= 0 || !s.carbPercent) return null;
-    return (s.dailyCalories * (s.carbPercent / 100)) / 4;
+    const ajustes = this.data.settings();
+    if (!ajustes.dailyCalories || ajustes.dailyCalories <= 0 || !ajustes.carbPercent) return null;
+    return (ajustes.dailyCalories * (ajustes.carbPercent / 100)) / 4;
   }
 
   protected async loadPatterns(): Promise<void> {
     this.loadingPat.set(true);
     try {
-      const to = this.day().date;
-      const days = await this.data.getRange(addDays(to, -13), to);
+      const fechaFin = this.day().date;
+      const days = await this.data.getRange(addDays(fechaFin, -13), fechaFin);
       // el día actual puede tener cambios aún sin guardar: usamos la versión en pantalla
-      const merged = [...days.filter((x) => x.date !== to), this.day()];
+      const merged = [...days.filter((diaGuardado) => diaGuardado.date !== fechaFin), this.day()];
       const base = analyzePatterns(merged, this.data.settings(), this.data.foods());
       // además, alimentos que se repiten antes de subidas o bajadas de glucemia
-      const fp = foodPatterns(merged, this.data.foods());
-      const extra: PatternFinding[] = fp.findings.map((f) => ({
-        level: f.outcome === 'hipo' ? 'alerta' : 'atencion',
-        text: `${f.outcome === 'hipo' ? 'Bajadas' : 'Subidas'} · ${f.text}`,
+      const patronesAlimentos = foodPatterns(merged, this.data.foods());
+      const extra: PatternFinding[] = patronesAlimentos.findings.map((hallazgo) => ({
+        level: hallazgo.outcome === 'hipo' ? 'alerta' : 'atencion',
+        text: `${hallazgo.outcome === 'hipo' ? 'Bajadas' : 'Subidas'} · ${hallazgo.text}`,
       }));
-      this.food.set(fp);
+      this.food.set(patronesAlimentos);
       this.patterns.set({
         daysUsed: base.daysUsed,
-        findings: extra.length ? [...base.findings.filter((f) => f.level !== 'ok'), ...extra] : base.findings,
+        findings: extra.length ? [...base.findings.filter((hallazgo) => hallazgo.level !== 'ok'), ...extra] : base.findings,
       });
     } finally {
       this.loadingPat.set(false);

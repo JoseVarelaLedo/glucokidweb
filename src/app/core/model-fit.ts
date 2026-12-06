@@ -12,7 +12,7 @@
  * reduce de verdad el error. NO cambia Ajustes: solo corrige la previsión.
  */
 import { Arrow, DayRecord, Food, Meal, Settings } from './models';
-import { ARROW_RATE, MOMENTUM_TAU_MIN, ModelFit, NO_FIT, SLOTS, Slot, SlotFit, dayEvents, effectParts, fitKey, iobAt, sanitizeModel, sensorPoints, slotOf, toMin } from './predict';
+import { ARROW_RATE, MOMENTUM_TAU_MIN, ModelFit, NO_FIT, SLOTS, Slot, SlotFit, dayEvents, effectParts, fitKey, insulinaActivaEn, sanitizeModel, sensorPoints, slotOf, horaAMinutos } from './predict';
 
 export const FIT_MIN_EPISODES = 5;
 export const FIT_MIN_POINTS = 25;
@@ -23,7 +23,7 @@ export const SLOT_MIN_EPISODES = 4;
 export const FIT_LIMITS: [number, number] = [0.25, 1.6];
 const GRID_STEP = 20;
 const GRID_FIRST = 20;
-const NEAR_MIN = 7; // la lectura del sensor debe estar a ≤ 7 min del instante
+const TOLERANCIA_SENSOR_MIN = 7; // la lectura del sensor debe estar a ≤ 7 min del instante
 
 export interface Obs {
   ep: string; // comida a la que pertenece (para la validación cruzada)
@@ -33,172 +33,172 @@ export interface Obs {
   y: number; // lo que cambió de verdad respecto al ancla, quitada la inercia de la flecha
 }
 
-function nearest(pts: Array<{ t: number; g: number }>, t: number): number | null {
+function nearest(puntos: Array<{ t: number; g: number }>, instante: number): number | null {
   let best: number | null = null;
-  let bd = NEAR_MIN + 0.001;
-  for (const p of pts) {
-    const d = Math.abs(p.t - t);
-    if (d < bd) {
-      bd = d;
-      best = p.g;
+  let mejorDistancia = TOLERANCIA_SENSOR_MIN + 0.001;
+  for (const punto of puntos) {
+    const distancia = Math.abs(punto.t - instante);
+    if (distancia < mejorDistancia) {
+      mejorDistancia = distancia;
+      best = punto.g;
     }
   }
   return best;
 }
 
-function exerciseNear(day: DayRecord, t0: number, tEnd: number): boolean {
-  for (const a of day.activities ?? []) {
-    const s = toMin(a.start);
-    const e = toMin(a.end) ?? s;
-    if (s === null || e === null) continue;
-    if ((e <= t0 && t0 - e <= 360) || (s < tEnd && e >= t0)) return true;
+function exerciseNear(day: DayRecord, minutoInicio: number, minutoFin: number): boolean {
+  for (const actividad of day.activities ?? []) {
+    const inicioActividad = horaAMinutos(actividad.start);
+    const finActividad = horaAMinutos(actividad.end) ?? inicioActividad;
+    if (inicioActividad === null || finActividad === null) continue;
+    if ((finActividad <= minutoInicio && minutoInicio - finActividad <= 360) || (inicioActividad < minutoFin && finActividad >= minutoInicio)) return true;
   }
   return false;
 }
 
 /** Observaciones (una por instante de la cuadrícula con lectura del sensor) de todas las comidas con curva continua. */
-export function collectObs(days: DayRecord[], s: Settings, foods: Food[]): { obs: Obs[]; episodes: number } {
-  const model = sanitizeModel(s.model);
-  const isf = s.isf && s.isf > 0 ? s.isf : 0;
-  const gpr = s.gramsPerRation > 0 ? s.gramsPerRation : 10;
-  const upr = s.unitsPerRation > 0 ? s.unitsPerRation : 1;
-  const gPerUnit = gpr / upr;
-  const obs: Obs[] = [];
+export function collectObs(days: DayRecord[], ajustes: Settings, foods: Food[]): { obs: Obs[]; episodes: number } {
+  const model = sanitizeModel(ajustes.model);
+  const factorSensibilidad = ajustes.isf && ajustes.isf > 0 ? ajustes.isf : 0;
+  const gramosPorRacion = ajustes.gramsPerRation > 0 ? ajustes.gramsPerRation : 10;
+  const unidadesPorRacion = ajustes.unitsPerRation > 0 ? ajustes.unitsPerRation : 1;
+  const gramosPorUnidad = gramosPorRacion / unidadesPorRacion;
+  const observaciones: Obs[] = [];
   let episodes = 0;
-  if (!isf) return { obs, episodes };
+  if (!factorSensibilidad) return { obs: observaciones, episodes };
 
   for (const day of days) {
-    const sp = sensorPoints(day.sensor);
-    if (sp.length < 20) continue;
-    const ev = dayEvents(day, s, foods);
+    const puntosSensor = sensorPoints(day.sensor);
+    if (puntosSensor.length < 20) continue;
+    const eventos = dayEvents(day, ajustes, foods);
     const anchors = day.meals
-      .filter((m: Meal) => m.kind === 'rapida')
-      .map((m) => ({ m, t0: toMin(m.before.time), g0: m.before.value }))
-      .filter((a): a is { m: Meal; t0: number; g0: number } => a.t0 !== null && a.g0 !== null && a.g0 !== undefined)
-      .sort((a, b) => a.t0 - b.t0);
+      .filter((comida: Meal) => comida.kind === 'rapida')
+      .map((comida) => ({ m: comida, t0: horaAMinutos(comida.before.time), g0: comida.before.value }))
+      .filter((ancla): ancla is { m: Meal; t0: number; g0: number } => ancla.t0 !== null && ancla.g0 !== null && ancla.g0 !== undefined)
+      .sort((primero, segundo) => primero.t0 - segundo.t0);
 
-    for (let k = 0; k < anchors.length; k++) {
-      const { m, t0, g0 } = anchors[k];
-      const nextT = k + 1 < anchors.length ? anchors[k + 1].t0 : Infinity;
-      const horizon = Math.min(t0 + model.diaMin, nextT);
-      if (g0 < 70) continue;
-      const myCarbs = ev.carbs.filter((c) => c.mealId === m.injectionId || (c.t >= t0 - 1 && c.t < horizon));
-      const myIns = ev.insulin.filter((i) => i.t >= t0 - 1 && i.t < horizon);
-      if (!myCarbs.length && !myIns.length) continue;
+    for (let indice = 0; indice < anchors.length; indice++) {
+      const { m: comida, t0: minutoAncla, g0: glucosaAncla } = anchors[indice];
+      const minutoSiguienteAncla = indice + 1 < anchors.length ? anchors[indice + 1].t0 : Infinity;
+      const horizon = Math.min(minutoAncla + model.diaMin, minutoSiguienteAncla);
+      if (glucosaAncla < 70) continue;
+      const hidratosDeLaComida = eventos.carbs.filter((eventoHidratos) => eventoHidratos.mealId === comida.injectionId || (eventoHidratos.t >= minutoAncla - 1 && eventoHidratos.t < horizon));
+      const insulinaDeLaComida = eventos.insulin.filter((eventoInsulina) => eventoInsulina.t >= minutoAncla - 1 && eventoInsulina.t < horizon);
+      if (!hidratosDeLaComida.length && !insulinaDeLaComida.length) continue;
       // datos que no se pueden interpretar: hidratos sin dosis anotada, ejercicio, comidas sin hora
-      if (myCarbs.length && !myIns.length && m.before.units == null) continue;
-      if (ev.issues.some((i) => i.mealId === m.injectionId)) continue;
-      if (exerciseNear(day, t0, horizon)) continue;
-      if (iobAt(ev, t0, s, t0 - 1) > 2) continue; // mucha insulina de antes: demasiado confuso
-      const rate = m.before.arrow ? ARROW_RATE[m.before.arrow as Arrow] : 0;
-      const p0 = effectParts(ev, t0, isf, gPerUnit, model, horizon);
+      if (hidratosDeLaComida.length && !insulinaDeLaComida.length && comida.before.units == null) continue;
+      if (eventos.issues.some((incidencia) => incidencia.mealId === comida.injectionId)) continue;
+      if (exerciseNear(day, minutoAncla, horizon)) continue;
+      if (insulinaActivaEn(eventos, minutoAncla, ajustes, minutoAncla - 1) > 2) continue; // mucha insulina de antes: demasiado confuso
+      const rate = comida.before.arrow ? ARROW_RATE[comida.before.arrow as Arrow] : 0;
+      const partesAncla = effectParts(eventos, minutoAncla, factorSensibilidad, gramosPorUnidad, model, horizon);
       let used = 0;
-      for (let t = t0 + GRID_FIRST; t <= horizon + 0.01; t += GRID_STEP) {
-        const gs = nearest(sp, t);
-        if (gs === null) continue;
-        const p = effectParts(ev, t, isf, gPerUnit, model, horizon);
-        const mom = rate * MOMENTUM_TAU_MIN * (1 - Math.exp(-(t - t0) / MOMENTUM_TAU_MIN));
-        obs.push({ ep: `${day.date}|${m.injectionId}`, slot: slotOf(t0), x1: p.c - p0.c, x2: -(p.i - p0.i), y: gs - g0 - mom });
+      for (let instante = minutoAncla + GRID_FIRST; instante <= horizon + 0.01; instante += GRID_STEP) {
+        const glucosaSensor = nearest(puntosSensor, instante);
+        if (glucosaSensor === null) continue;
+        const partes = effectParts(eventos, instante, factorSensibilidad, gramosPorUnidad, model, horizon);
+        const inercia = rate * MOMENTUM_TAU_MIN * (1 - Math.exp(-(instante - minutoAncla) / MOMENTUM_TAU_MIN));
+        observaciones.push({ ep: `${day.date}|${comida.injectionId}`, slot: slotOf(minutoAncla), x1: partes.c - partesAncla.c, x2: -(partes.i - partesAncla.i), y: glucosaSensor - glucosaAncla - inercia });
         used++;
       }
       if (used >= 3) episodes++;
-      else obs.length -= used;
+      else observaciones.length -= used;
     }
   }
-  return { obs, episodes };
+  return { obs: observaciones, episodes };
 }
 
-function rmse(obs: Obs[], a: number, b: number): number {
-  if (!obs.length) return 0;
-  let s2 = 0;
-  for (const o of obs) s2 += (o.y - (a * o.x1 + b * o.x2)) ** 2;
-  return Math.sqrt(s2 / obs.length);
+function rmse(observaciones: Obs[], factorHidratos: number, factorInsulina: number): number {
+  if (!observaciones.length) return 0;
+  let sumaCuadrados = 0;
+  for (const observacion of observaciones) sumaCuadrados += (observacion.y - (factorHidratos * observacion.x1 + factorInsulina * observacion.x2)) ** 2;
+  return Math.sqrt(sumaCuadrados / observaciones.length);
 }
 
 /** Mínimos cuadrados con pesos de Huber y atracción hacia `center` (por defecto, la configuración de Ajustes: 1, 1). */
-export function solve(obs: Obs[], center: { a: number; b: number } = { a: 1, b: 1 }, priorN: number = FIT_PRIOR_N): { a: number; b: number } {
-  const n = obs.length;
-  if (!n) return { ...center };
-  const m1 = obs.reduce((t, o) => t + o.x1 * o.x1, 0) / n;
-  const m2 = obs.reduce((t, o) => t + o.x2 * o.x2, 0) / n;
-  const l1 = priorN * m1;
-  const l2 = priorN * m2;
-  let a = center.a;
-  let b = center.b;
-  for (let it = 0; it < 4; it++) {
-    let s11 = l1;
-    let s22 = l2;
-    let s12 = 0;
-    let r1 = l1 * center.a;
-    let r2 = l2 * center.b;
-    for (const o of obs) {
-      const res = Math.abs(o.y - (a * o.x1 + b * o.x2));
-      const w = res > 40 ? 40 / res : 1;
-      s11 += w * o.x1 * o.x1;
-      s22 += w * o.x2 * o.x2;
-      s12 += w * o.x1 * o.x2;
-      r1 += w * o.x1 * o.y;
-      r2 += w * o.x2 * o.y;
+export function solve(observaciones: Obs[], center: { a: number; b: number } = { a: 1, b: 1 }, observacionesPrevias: number = FIT_PRIOR_N): { a: number; b: number } {
+  const cantidad = observaciones.length;
+  if (!cantidad) return { ...center };
+  const mediaCuadradoHidratos = observaciones.reduce((acumulado, observacion) => acumulado + observacion.x1 * observacion.x1, 0) / cantidad;
+  const mediaCuadradoInsulina = observaciones.reduce((acumulado, observacion) => acumulado + observacion.x2 * observacion.x2, 0) / cantidad;
+  const priorHidratos = observacionesPrevias * mediaCuadradoHidratos;
+  const priorInsulina = observacionesPrevias * mediaCuadradoInsulina;
+  let factorHidratos = center.a;
+  let factorInsulina = center.b;
+  for (let iteracion = 0; iteracion < 4; iteracion++) {
+    let sumaHidratosHidratos = priorHidratos;
+    let sumaInsulinaInsulina = priorInsulina;
+    let sumaHidratosInsulina = 0;
+    let sumaHidratosCambio = priorHidratos * center.a;
+    let sumaInsulinaCambio = priorInsulina * center.b;
+    for (const observacion of observaciones) {
+      const residuo = Math.abs(observacion.y - (factorHidratos * observacion.x1 + factorInsulina * observacion.x2));
+      const peso = residuo > 40 ? 40 / residuo : 1;
+      sumaHidratosHidratos += peso * observacion.x1 * observacion.x1;
+      sumaInsulinaInsulina += peso * observacion.x2 * observacion.x2;
+      sumaHidratosInsulina += peso * observacion.x1 * observacion.x2;
+      sumaHidratosCambio += peso * observacion.x1 * observacion.y;
+      sumaInsulinaCambio += peso * observacion.x2 * observacion.y;
     }
-    const det = s11 * s22 - s12 * s12;
-    if (!(Math.abs(det) > 1e-9)) break;
-    a = (r1 * s22 - s12 * r2) / det;
-    b = (s11 * r2 - s12 * r1) / det;
-    a = Math.min(FIT_LIMITS[1], Math.max(FIT_LIMITS[0], a));
-    b = Math.min(FIT_LIMITS[1], Math.max(FIT_LIMITS[0], b));
+    const determinante = sumaHidratosHidratos * sumaInsulinaInsulina - sumaHidratosInsulina * sumaHidratosInsulina;
+    if (!(Math.abs(determinante) > 1e-9)) break;
+    factorHidratos = (sumaHidratosCambio * sumaInsulinaInsulina - sumaHidratosInsulina * sumaInsulinaCambio) / determinante;
+    factorInsulina = (sumaHidratosHidratos * sumaInsulinaCambio - sumaHidratosInsulina * sumaHidratosCambio) / determinante;
+    factorHidratos = Math.min(FIT_LIMITS[1], Math.max(FIT_LIMITS[0], factorHidratos));
+    factorInsulina = Math.min(FIT_LIMITS[1], Math.max(FIT_LIMITS[0], factorInsulina));
   }
-  return { a, b };
+  return { a: factorHidratos, b: factorInsulina };
 }
 
 /** Error (RMSE) de validación cruzada «dejando una comida fuera»: se ajusta sin ella y se mide en ella. */
-export function cvRmse(obs: Obs[], center: { a: number; b: number }, priorN: number): number {
-  if (!obs.length) return 0;
-  const ids = [...new Set(obs.map((o) => o.ep))];
-  let s2 = 0;
-  for (const id of ids) {
-    const train = obs.filter((o) => o.ep !== id);
-    const { a, b } = solve(train, center, priorN);
-    for (const o of obs) if (o.ep === id) s2 += (o.y - (a * o.x1 + b * o.x2)) ** 2;
+export function cvRmse(observaciones: Obs[], center: { a: number; b: number }, observacionesPrevias: number): number {
+  if (!observaciones.length) return 0;
+  const idsEpisodios = [...new Set(observaciones.map((observacion) => observacion.ep))];
+  let sumaCuadrados = 0;
+  for (const idEpisodio of idsEpisodios) {
+    const train = observaciones.filter((observacion) => observacion.ep !== idEpisodio);
+    const { a: factorHidratos, b: factorInsulina } = solve(train, center, observacionesPrevias);
+    for (const observacion of observaciones) if (observacion.ep === idEpisodio) sumaCuadrados += (observacion.y - (factorHidratos * observacion.x1 + factorInsulina * observacion.x2)) ** 2;
   }
-  return Math.sqrt(s2 / obs.length);
+  return Math.sqrt(sumaCuadrados / observaciones.length);
 }
 
-const r2 = (x: number): number => Math.round(x * 100) / 100;
+const redondearADosDecimales = (valor: number): number => Math.round(valor * 100) / 100;
 
-export function fitModel(days: DayRecord[], s: Settings, foods: Food[]): ModelFit {
-  const key = fitKey(s);
-  const { obs, episodes } = collectObs(days, s, foods);
-  if (episodes < FIT_MIN_EPISODES || obs.length < FIT_MIN_POINTS) return { ...NO_FIT, key, episodes, points: obs.length, slots: {} };
+export function fitModel(days: DayRecord[], ajustes: Settings, foods: Food[]): ModelFit {
+  const key = fitKey(ajustes);
+  const { obs: observaciones, episodes } = collectObs(days, ajustes, foods);
+  if (episodes < FIT_MIN_EPISODES || observaciones.length < FIT_MIN_POINTS) return { ...NO_FIT, key, episodes, points: observaciones.length, slots: {} };
 
   // 1) ajuste general
-  const g = solve(obs);
-  const before = rmse(obs, 1, 1);
-  const cv = cvRmse(obs, { a: 1, b: 1 }, FIT_PRIOR_N);
-  const active = before > 0 && 1 - cv / before >= FIT_MIN_GAIN;
-  const ga = active ? g.a : 1;
-  const gb = active ? g.b : 1;
+  const ajusteGeneral = solve(observaciones);
+  const before = rmse(observaciones, 1, 1);
+  const errorValidacionCruzada = cvRmse(observaciones, { a: 1, b: 1 }, FIT_PRIOR_N);
+  const active = before > 0 && 1 - errorValidacionCruzada / before >= FIT_MIN_GAIN;
+  const factorHidratosGeneral = active ? ajusteGeneral.a : 1;
+  const factorInsulinaGeneral = active ? ajusteGeneral.b : 1;
 
   // 2) ajuste por franja del día, atraído hacia el general; solo si mejora al general en validación cruzada
   const slots: Partial<Record<Slot, SlotFit>> = {};
-  for (const sl of SLOTS) {
-    const o = obs.filter((x) => x.slot === sl.id);
-    const eps = new Set(o.map((x) => x.ep)).size;
-    if (eps < SLOT_MIN_EPISODES) {
-      slots[sl.id] = { active: false, a: r2(ga), b: r2(gb), episodes: eps, points: o.length, rmseBefore: null, rmseAfter: null };
+  for (const franja of SLOTS) {
+    const observacionesFranja = observaciones.filter((observacion) => observacion.slot === franja.id);
+    const episodiosFranja = new Set(observacionesFranja.map((observacion) => observacion.ep)).size;
+    if (episodiosFranja < SLOT_MIN_EPISODES) {
+      slots[franja.id] = { active: false, a: redondearADosDecimales(factorHidratosGeneral), b: redondearADosDecimales(factorInsulinaGeneral), episodes: episodiosFranja, points: observacionesFranja.length, rmseBefore: null, rmseAfter: null };
       continue;
     }
-    const base = rmse(o, ga, gb);
-    const cvS = cvRmse(o, { a: ga, b: gb }, SLOT_PRIOR_N);
-    const fa = solve(o, { a: ga, b: gb }, SLOT_PRIOR_N);
-    slots[sl.id] = {
-      active: base > 0 && 1 - cvS / base >= FIT_MIN_GAIN,
-      a: r2(fa.a),
-      b: r2(fa.b),
-      episodes: eps,
-      points: o.length,
+    const base = rmse(observacionesFranja, factorHidratosGeneral, factorInsulinaGeneral);
+    const errorCruzadoFranja = cvRmse(observacionesFranja, { a: factorHidratosGeneral, b: factorInsulinaGeneral }, SLOT_PRIOR_N);
+    const ajusteFranja = solve(observacionesFranja, { a: factorHidratosGeneral, b: factorInsulinaGeneral }, SLOT_PRIOR_N);
+    slots[franja.id] = {
+      active: base > 0 && 1 - errorCruzadoFranja / base >= FIT_MIN_GAIN,
+      a: redondearADosDecimales(ajusteFranja.a),
+      b: redondearADosDecimales(ajusteFranja.b),
+      episodes: episodiosFranja,
+      points: observacionesFranja.length,
       rmseBefore: Math.round(base),
-      rmseAfter: Math.round(cvS),
+      rmseAfter: Math.round(errorCruzadoFranja),
     };
   }
-  return { active, a: r2(g.a), b: r2(g.b), episodes, points: obs.length, key, rmseBefore: Math.round(before), rmseAfter: Math.round(cv), slots };
+  return { active, a: redondearADosDecimales(ajusteGeneral.a), b: redondearADosDecimales(ajusteGeneral.b), episodes, points: observaciones.length, key, rmseBefore: Math.round(before), rmseAfter: Math.round(errorValidacionCruzada), slots };
 }

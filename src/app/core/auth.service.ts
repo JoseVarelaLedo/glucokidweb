@@ -50,21 +50,21 @@ export class AuthService {
   private async loadChildNames(self: UserProfile): Promise<void> {
     // Etiqueta del niño: su «nombre de niño»; si no existe, el nombre de la cuenta salvo que sea un administrador
     // (que es una persona y no el niño, p. ej. un padre cuyo espacio guarda los datos del niño)
-    const label = (kid: string | undefined, name: string, role: string | undefined): string => kid?.trim() || (role === 'admin' ? '' : name);
+    const label = (nombreDelNino: string | undefined, name: string, role: string | undefined): string => nombreDelNino?.trim() || (role === 'admin' ? '' : name);
     const names: Record<string, string> = {};
-    const own = label(self.kidName, self.name, self.role);
-    if (own) names[self.uid] = own;
+    const etiquetaPropia = label(self.kidName, self.name, self.role);
+    if (etiquetaPropia) names[self.uid] = etiquetaPropia;
     try {
       const db = await getDb();
-      const fs = await import('firebase/firestore');
+      const firestore = await import('firebase/firestore');
       await Promise.all(
         childrenOf(self)
-          .filter((k) => k !== self.uid)
-          .map(async (k) => {
-            const s = await fs.getDoc(fs.doc(db, 'users', k)).catch(() => null);
-            const x = s?.exists() ? s.data() : null;
-            const n = x ? label(x['kidName'] as string | undefined, (x['name'] as string) || '', x['role'] as string | undefined) : '';
-            if (n) names[k] = n;
+          .filter((uidNino) => uidNino !== self.uid)
+          .map(async (uidNino) => {
+            const documentoNino = await firestore.getDoc(firestore.doc(db, 'users', uidNino)).catch(() => null);
+            const datosNino = documentoNino?.exists() ? documentoNino.data() : null;
+            const etiqueta = datosNino ? label(datosNino['kidName'] as string | undefined, (datosNino['name'] as string) || '', datosNino['role'] as string | undefined) : '';
+            if (etiqueta) names[uidNino] = etiqueta;
           }),
       );
     } finally {
@@ -78,7 +78,7 @@ export class AuthService {
   /** Mientras se completa un alta por invitación, onUser no debe decidir 'sin acceso' (el perfil aún no existe). */
   private registering = false;
 
-  private mod!: typeof import('firebase/auth');
+  private moduloAuth!: typeof import('firebase/auth');
   private auth!: Auth;
 
   async init(): Promise<void> {
@@ -86,10 +86,10 @@ export class AuthService {
       this.status.set('local');
       return;
     }
-    const app = await getFirebaseApp();
-    this.mod = await import('firebase/auth');
-    this.auth = this.mod.getAuth(app);
-    this.mod.onAuthStateChanged(this.auth, (user) => void this.onUser(user?.uid ?? null, user?.email ?? ''));
+    const aplicacionFirebase = await getFirebaseApp();
+    this.moduloAuth = await import('firebase/auth');
+    this.auth = this.moduloAuth.getAuth(aplicacionFirebase);
+    this.moduloAuth.onAuthStateChanged(this.auth, (user) => void this.onUser(user?.uid ?? null, user?.email ?? ''));
   }
 
   private async onUser(uid: string | null, email: string): Promise<void> {
@@ -104,10 +104,10 @@ export class AuthService {
     this.status.set('loading');
     try {
       const db = await getDb();
-      const fs = await import('firebase/firestore');
-      const snap = await fs.getDoc(fs.doc(db, 'users', uid));
-      const d = snap.exists() ? snap.data() : null;
-      if (!d || d['active'] === false) {
+      const firestore = await import('firebase/firestore');
+      const documentoPerfil = await firestore.getDoc(firestore.doc(db, 'users', uid));
+      const datosPerfil = documentoPerfil.exists() ? documentoPerfil.data() : null;
+      if (!datosPerfil || datosPerfil['active'] === false) {
         this.profile.set(null);
         this.status.set('noAccess');
         return;
@@ -115,12 +115,12 @@ export class AuthService {
       this.profile.set({
         uid,
         email,
-        name: (d['name'] as string) || email,
-        role: d['role'] === 'admin' ? 'admin' : 'user',
+        name: (datosPerfil['name'] as string) || email,
+        role: datosPerfil['role'] === 'admin' ? 'admin' : 'user',
         active: true,
-        dataUid: (d['dataUid'] as string) || '',
-        kidName: (d['kidName'] as string) || '',
-        dataUids: Array.isArray(d['dataUids']) ? (d['dataUids'] as unknown[]).filter((x): x is string => typeof x === 'string') : [],
+        dataUid: (datosPerfil['dataUid'] as string) || '',
+        kidName: (datosPerfil['kidName'] as string) || '',
+        dataUids: Array.isArray(datosPerfil['dataUids']) ? (datosPerfil['dataUids'] as unknown[]).filter((valor): valor is string => typeof valor === 'string') : [],
       });
       try {
         this.chosen.set(localStorage.getItem('glucokid:child:' + uid) ?? '');
@@ -139,9 +139,9 @@ export class AuthService {
     this.error.set('');
     this.busy.set(true);
     try {
-      await this.mod.signInWithEmailAndPassword(this.auth, email.trim(), password);
-    } catch (e) {
-      this.error.set(this.explain((e as { code?: string }).code ?? ''));
+      await this.moduloAuth.signInWithEmailAndPassword(this.auth, email.trim(), password);
+    } catch (error) {
+      this.error.set(this.explain((error as { code?: string }).code ?? ''));
     } finally {
       this.busy.set(false);
     }
@@ -157,14 +157,14 @@ export class AuthService {
   }
 
   async logout(): Promise<void> {
-    for (const f of this.beforeLogout) await f().catch(() => undefined);
-    await this.mod.signOut(this.auth);
+    for (const tarea of this.beforeLogout) await tarea().catch(() => undefined);
+    await this.moduloAuth.signOut(this.auth);
     await wipeLocalCache();
     location.reload();
   }
 
   async sendReset(email: string): Promise<void> {
-    await this.mod.sendPasswordResetEmail(this.auth, email);
+    await this.moduloAuth.sendPasswordResetEmail(this.auth, email);
   }
 
   /**
@@ -176,10 +176,10 @@ export class AuthService {
     const { firebaseConfig } = await import('./firebase.config');
     const second = initializeApp(firebaseConfig, 'alta-' + Date.now());
     try {
-      const auth2 = this.mod.getAuth(second);
-      const cred = await this.mod.createUserWithEmailAndPassword(auth2, email.trim(), password);
+      const auth2 = this.moduloAuth.getAuth(second);
+      const cred = await this.moduloAuth.createUserWithEmailAndPassword(auth2, email.trim(), password);
       const uid = cred.user.uid;
-      await this.mod.signOut(auth2);
+      await this.moduloAuth.signOut(auth2);
       return uid;
     } finally {
       await deleteApp(second);
@@ -190,37 +190,37 @@ export class AuthService {
    * Alta por invitación: crea la cuenta, y en UNA sola operación guarda su perfil (usuario normal, con los datos
    * del niño de la invitación) y consume la invitación. Si algo falla, la cuenta recién creada se elimina.
    */
-  async registerWithInvite(inv: InviteItem, name: string, email: string, password: string): Promise<void> {
+  async registerWithInvite(invitacion: InviteItem, name: string, email: string, password: string): Promise<void> {
     this.registering = true;
     let created: import('firebase/auth').User | null = null;
     try {
-      const cred = await this.mod.createUserWithEmailAndPassword(this.auth, email.trim(), password);
+      const cred = await this.moduloAuth.createUserWithEmailAndPassword(this.auth, email.trim(), password);
       created = cred.user;
       const db = await getDb();
-      const fs = await import('firebase/firestore');
+      const firestore = await import('firebase/firestore');
       const mail = cred.user.email ?? email.trim().toLowerCase();
-      const batch = fs.writeBatch(db);
-      batch.set(fs.doc(db, 'users', cred.user.uid), {
+      const batch = firestore.writeBatch(db);
+      batch.set(firestore.doc(db, 'users', cred.user.uid), {
         email: mail,
         name: name.trim().slice(0, 80) || mail,
         role: 'user',
         active: true,
-        dataUid: inv.dataUid,
-        invite: inv.code,
+        dataUid: invitacion.dataUid,
+        invite: invitacion.code,
       });
-      batch.delete(fs.doc(db, 'invites', inv.code));
+      batch.delete(firestore.doc(db, 'invites', invitacion.code));
       await batch.commit();
-    } catch (e) {
-      if (created) await this.mod.deleteUser(created).catch(() => undefined);
+    } catch (error) {
+      if (created) await this.moduloAuth.deleteUser(created).catch(() => undefined);
       this.registering = false;
-      throw e;
+      throw error;
     }
     this.registering = false;
     await this.onUser(created.uid, created.email ?? email.trim());
   }
 
-  explainCode(e: unknown): string {
-    return this.explain((e as { code?: string }).code ?? '');
+  explainCode(error: unknown): string {
+    return this.explain((error as { code?: string }).code ?? '');
   }
 
   private explain(code: string): string {

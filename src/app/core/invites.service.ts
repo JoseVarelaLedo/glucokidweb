@@ -3,25 +3,25 @@ import { AuthService } from './auth.service';
 import { getDb } from './firebase-app';
 import { InviteItem, UserProfile } from './models';
 
-const DAY = 24 * 3600 * 1000;
+const MS_POR_DIA = 24 * 3600 * 1000;
 
 /** Código aleatorio de 144 bits (24 caracteres URL-safe): imposible de adivinar. */
 function randomCode(): string {
-  const b = crypto.getRandomValues(new Uint8Array(18));
-  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 export const CODE_RE = /^[A-Za-z0-9_-]{20,64}$/;
 
-function fromDoc(code: string, x: Record<string, unknown>): InviteItem {
+function fromDoc(code: string, datos: Record<string, unknown>): InviteItem {
   return {
     code,
-    dataUid: String(x['dataUid'] ?? ''),
-    spaceName: String(x['spaceName'] ?? ''),
-    label: String(x['label'] ?? ''),
-    createdByName: String(x['createdByName'] ?? ''),
-    createdAt: Number(x['createdAt'] ?? 0),
-    expiresAt: Number(x['expiresAt'] ?? 0),
+    dataUid: String(datos['dataUid'] ?? ''),
+    spaceName: String(datos['spaceName'] ?? ''),
+    label: String(datos['label'] ?? ''),
+    createdByName: String(datos['createdByName'] ?? ''),
+    createdAt: Number(datos['createdAt'] ?? 0),
+    expiresAt: Number(datos['expiresAt'] ?? 0),
   };
 }
 
@@ -43,42 +43,42 @@ export class InvitesService {
   async peek(code: string): Promise<InviteItem | null> {
     if (!CODE_RE.test(code)) return null;
     const db = await getDb();
-    const fs = await import('firebase/firestore');
-    const snap = await fs.getDoc(fs.doc(db, 'invites', code));
-    return snap.exists() ? fromDoc(code, snap.data()) : null;
+    const firestore = await import('firebase/firestore');
+    const documento = await firestore.getDoc(firestore.doc(db, 'invites', code));
+    return documento.exists() ? fromDoc(code, documento.data()) : null;
   }
 
   /** Solo administradores. */
   async load(): Promise<void> {
     const db = await getDb();
-    const fs = await import('firebase/firestore');
-    const snap = await fs.getDocs(fs.collection(db, 'invites'));
-    this.list.set(snap.docs.map((d) => fromDoc(d.id, d.data())).sort((a, b) => b.createdAt - a.createdAt));
+    const firestore = await import('firebase/firestore');
+    const resultado = await firestore.getDocs(firestore.collection(db, 'invites'));
+    this.list.set(resultado.docs.map((documento) => fromDoc(documento.id, documento.data())).sort((primero, segundo) => segundo.createdAt - primero.createdAt));
   }
 
   async create(space: UserProfile, label: string, days: number): Promise<InviteItem> {
     const db = await getDb();
-    const fs = await import('firebase/firestore');
-    const now = Date.now();
+    const firestore = await import('firebase/firestore');
+    const ahora = Date.now();
     const item: InviteItem = {
       code: randomCode(),
       dataUid: space.uid,
       spaceName: space.kidName?.trim() || space.name,
       label: label.trim().slice(0, 60),
       createdByName: this.auth.name(),
-      createdAt: now,
-      expiresAt: now + days * DAY,
+      createdAt: ahora,
+      expiresAt: ahora + days * MS_POR_DIA,
     };
     const { code, ...data } = item;
-    await fs.setDoc(fs.doc(db, 'invites', code), data);
+    await firestore.setDoc(firestore.doc(db, 'invites', code), data);
     await this.load();
     return item;
   }
 
   async revoke(code: string): Promise<void> {
     const db = await getDb();
-    const fs = await import('firebase/firestore');
-    await fs.deleteDoc(fs.doc(db, 'invites', code));
+    const firestore = await import('firebase/firestore');
+    await firestore.deleteDoc(firestore.doc(db, 'invites', code));
     await this.load();
   }
 }

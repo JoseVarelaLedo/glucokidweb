@@ -1,6 +1,6 @@
 import { Component, computed, input, linkedSignal, output } from '@angular/core';
 import { DayMark } from '../core/models';
-import { pad, todayStr } from '../core/util';
+import { rellenarConCero, fechaDeHoy } from '../core/util';
 
 interface Cell {
   date: string;
@@ -17,27 +17,27 @@ interface Cell {
         <button type="button" class="icon-btn" (click)="shift(1)" aria-label="Mes siguiente">›</button>
       </div>
       <div class="cal-grid" role="grid">
-        @for (w of weekdays; track w) {
-          <span class="cal-wd" aria-hidden="true">{{ w }}</span>
+        @for (diaSemana of weekdays; track diaSemana) {
+          <span class="cal-wd" aria-hidden="true">{{ diaSemana }}</span>
         }
-        @for (c of cells(); track $index) {
-          @if (c) {
+        @for (celda of cells(); track $index) {
+          @if (celda) {
             <button
               type="button"
               class="cal-day"
-              [class.sel]="c.date === selected()"
-              [class.today]="c.date === today"
-              [attr.aria-label]="label(c)"
-              [attr.aria-current]="c.date === selected() ? 'date' : null"
-              (click)="pick.emit(c.date)"
+              [class.sel]="celda.date === selected()"
+              [class.today]="celda.date === today"
+              [attr.aria-label]="label(celda)"
+              [attr.aria-current]="celda.date === selected() ? 'date' : null"
+              (click)="pick.emit(celda.date)"
             >
-              <span>{{ c.day }}</span>
-              @if (marks()[c.date]; as m) {
-                @if (m.worst === 'hipo') {
+              <span>{{ celda.day }}</span>
+              @if (marks()[celda.date]; as marca) {
+                @if (marca.worst === 'hipo') {
                   <i class="dot hipo"></i>
-                } @else if (m.worst === 'hiper') {
+                } @else if (marca.worst === 'hiper') {
                   <i class="dot hiper"></i>
-                } @else if (m.hasData) {
+                } @else if (marca.hasData) {
                   <i class="dot has"></i>
                 }
               }
@@ -62,35 +62,35 @@ export class Calendar {
   readonly monthChange = output<string>();
 
   protected readonly weekdays = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
-  protected readonly today = todayStr();
+  protected readonly today = fechaDeHoy();
   private readonly view = linkedSignal(() => this.selected().slice(0, 7));
 
   protected readonly title = computed(() => {
-    const [y, m] = this.view().split('-').map(Number);
-    const t = new Date(y, m - 1, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
-    return t.charAt(0).toUpperCase() + t.slice(1);
+    const [anio, mes] = this.view().split('-').map(Number);
+    const titulo = new Date(anio, mes - 1, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+    return titulo.charAt(0).toUpperCase() + titulo.slice(1);
   });
 
   protected readonly cells = computed<Array<Cell | null>>(() => {
-    const [y, m] = this.view().split('-').map(Number);
-    const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7; // semana que empieza en lunes
-    const days = new Date(y, m, 0).getDate();
+    const [anio, mes] = this.view().split('-').map(Number);
+    const lead = (new Date(anio, mes - 1, 1).getDay() + 6) % 7; // semana que empieza en lunes
+    const days = new Date(anio, mes, 0).getDate();
     const out: Array<Cell | null> = Array.from({ length: lead }, () => null);
-    for (let d = 1; d <= days; d++) out.push({ date: `${y}-${pad(m)}-${pad(d)}`, day: d });
+    for (let numeroDia = 1; numeroDia <= days; numeroDia++) out.push({ date: `${anio}-${rellenarConCero(mes)}-${rellenarConCero(numeroDia)}`, day: numeroDia });
     return out;
   });
 
-  protected shift(n: number): void {
-    const [y, m] = this.view().split('-').map(Number);
-    const d = new Date(y, m - 1 + n, 1);
-    const v = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
-    this.view.set(v);
-    this.monthChange.emit(v);
+  protected shift(meses: number): void {
+    const [anio, mes] = this.view().split('-').map(Number);
+    const fecha = new Date(anio, mes - 1 + meses, 1);
+    const mesNuevo = `${fecha.getFullYear()}-${rellenarConCero(fecha.getMonth() + 1)}`;
+    this.view.set(mesNuevo);
+    this.monthChange.emit(mesNuevo);
   }
 
-  protected label(c: Cell): string {
-    const m = this.marks()[c.date];
-    const extra = m?.worst === 'hipo' ? ', con hipoglucemia' : m?.worst === 'hiper' ? ', con hiperglucemia' : m?.hasData ? ', con registro' : '';
-    return `${c.day}${extra}`;
+  protected label(celda: Cell): string {
+    const marca = this.marks()[celda.date];
+    const extra = marca?.worst === 'hipo' ? ', con hipoglucemia' : marca?.worst === 'hiper' ? ', con hiperglucemia' : marca?.hasData ? ', con registro' : '';
+    return `${celda.day}${extra}`;
   }
 }

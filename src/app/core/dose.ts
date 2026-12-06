@@ -34,14 +34,14 @@ export interface CalcResult {
 
 type DoseSettings = Pick<Settings, 'gramsPerRation' | 'unitsPerRation' | 'doseStep'>;
 
-export function computeDose(carbsGrams: number, s: DoseSettings, adjustments: DoseAdjustment[] = []): DoseResult {
-  const gramsPerRation = s.gramsPerRation > 0 ? s.gramsPerRation : 10;
-  const unitsPerRation = s.unitsPerRation >= 0 ? s.unitsPerRation : 1;
-  const step = s.doseStep > 0 ? s.doseStep : 0.5;
+export function computeDose(carbsGrams: number, ajustes: DoseSettings, adjustments: DoseAdjustment[] = []): DoseResult {
+  const gramsPerRation = ajustes.gramsPerRation > 0 ? ajustes.gramsPerRation : 10;
+  const unitsPerRation = ajustes.unitsPerRation >= 0 ? ajustes.unitsPerRation : 1;
+  const step = ajustes.doseStep > 0 ? ajustes.doseStep : 0.5;
 
   const rations = carbsGrams / gramsPerRation;
   const baseUnits = rations * unitsPerRation;
-  const totalUnits = baseUnits + adjustments.reduce((acc, a) => acc + a.units, 0);
+  const totalUnits = baseUnits + adjustments.reduce((acumulado, ajuste) => acumulado + ajuste.units, 0);
   const roundedUnits = Math.max(0, round(Math.round(totalUnits / step) * step, 2));
 
   return { carbsGrams, rations, baseUnits, adjustments, totalUnits, roundedUnits, step };
@@ -58,11 +58,11 @@ export interface RuleOf50 {
 }
 
 export function ruleOf50(dailyRapid: number | null | undefined, dailyLenta: number | null | undefined, gramsPerRation: number): RuleOf50 | null {
-  const ddt = (Number(dailyRapid) || 0) + (Number(dailyLenta) || 0);
-  const gpr = gramsPerRation > 0 ? gramsPerRation : 10;
-  if (!(ddt > 0)) return null;
-  const gramsPerUnit = 500 / ddt;
-  return { ddt, gramsPerUnit, rationsPerUnit: gramsPerUnit / gpr, unitsPerRation: gpr / gramsPerUnit };
+  const dosisDiariaTotal = (Number(dailyRapid) || 0) + (Number(dailyLenta) || 0);
+  const gramosPorRacionEfectiva = gramsPerRation > 0 ? gramsPerRation : 10;
+  if (!(dosisDiariaTotal > 0)) return null;
+  const gramsPerUnit = 500 / dosisDiariaTotal;
+  return { ddt: dosisDiariaTotal, gramsPerUnit, rationsPerUnit: gramsPerUnit / gramosPorRacionEfectiva, unitsPerRation: gramosPorRacionEfectiva / gramsPerUnit };
 }
 
 export function carbsFor(carbsPer100g: number, grams: number): number {

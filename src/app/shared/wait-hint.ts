@@ -4,7 +4,7 @@ import { CalibrationService } from '../core/calibration.service';
 import { DataService } from '../core/data.service';
 import { adviseWait, waitGate, waitStats } from '../core/meal-wait';
 import { DayRecord, Meal } from '../core/models';
-import { canon, todayStr } from '../core/util';
+import { jsonCanonico, fechaDeHoy } from '../core/util';
 
 interface View {
   kind: 'advice' | 'note';
@@ -21,18 +21,18 @@ interface View {
 @Component({
   selector: 'app-wait-hint',
   template: `
-    @if (v(); as x) {
-      @if (x.kind === 'advice') {
+    @if (vista(); as consejo) {
+      @if (consejo.kind === 'advice') {
         <div class="wait-hint" role="note" aria-label="Hora recomendada para empezar a comer">
-          <p class="rec info"><span class="rec-ic" aria-hidden="true">i</span> <strong>{{ x.head }}</strong></p>
-          <p class="muted small">{{ x.detail }}</p>
-          @if (x.evidence) {
-            <p class="muted small">{{ x.evidence }}</p>
+          <p class="rec info"><span class="rec-ic" aria-hidden="true">i</span> <strong>{{ consejo.head }}</strong></p>
+          <p class="muted small">{{ consejo.detail }}</p>
+          @if (consejo.evidence) {
+            <p class="muted small">{{ consejo.evidence }}</p>
           }
           <p class="muted small">Es solo informativo: no cambia ninguna dosis ni sustituye la pauta de vuestro equipo médico.</p>
         </div>
       } @else {
-        <p class="muted small" role="note">{{ x.text }}</p>
+        <p class="muted small" role="note">{{ consejo.text }}</p>
       }
     }
   `,
@@ -45,20 +45,20 @@ export class WaitHint implements DoCheck {
   readonly day = input.required<DayRecord>();
   readonly meal = input.required<Meal>();
 
-  protected readonly v = signal<View | null>(null);
+  protected readonly vista = signal<View | null>(null);
   /** Espera habitual y contraste con el historial: solo cambian al cargar el historial. */
   private readonly stats = computed(() => waitStats(this.calib.history()));
-  private snap = '';
+  private huellaEstado = '';
   private ensured = '';
 
   ngDoCheck(): void {
-    const d = this.day();
-    const m = this.meal();
+    const dia = this.day();
+    const comida = this.meal();
     const visible =
-      m.kind === 'rapida' && d.date === todayStr() && !m.foodTime && (m.before.units ?? 0) > 0 && !!m.before.time && m.before.value !== null && m.before.value !== undefined;
+      comida.kind === 'rapida' && dia.date === fechaDeHoy() && !comida.foodTime && (comida.before.units ?? 0) > 0 && !!comida.before.time && comida.before.value !== null && comida.before.value !== undefined;
     if (!visible) {
-      if (this.v()) this.v.set(null);
-      this.snap = '';
+      if (this.vista()) this.vista.set(null);
+      this.huellaEstado = '';
       return;
     }
     const uid = this.data.viewUid();
@@ -67,19 +67,19 @@ export class WaitHint implements DoCheck {
       void this.calib.ensure(); // historial: de él salen el ajuste del modelo y la espera habitual
       void this.analysis.ensure(); // y la evaluación de la previsión (fiabilidad)
     }
-    const s = this.data.settings();
+    const ajustes = this.data.settings();
     const fit = this.calib.fit();
     const bands = this.analysis.bands();
-    const key = canon([d.date, d.meals, d.extras, s.isf, s.gramsPerRation, s.unitsPerRation, s.model, s.injections, this.data.foods().length, fit, bands?.ready, bands?.wide, bands?.have, this.stats()]);
-    if (key === this.snap) return;
-    this.snap = key;
+    const key = jsonCanonico([dia.date, dia.meals, dia.extras, ajustes.isf, ajustes.gramsPerRation, ajustes.unitsPerRation, ajustes.model, ajustes.injections, this.data.foods().length, fit, bands?.ready, bands?.wide, bands?.have, this.stats()]);
+    if (key === this.huellaEstado) return;
+    this.huellaEstado = key;
 
     const gate = waitGate(fit, bands);
     if (!gate.ok) {
-      this.v.set({ kind: 'note', text: `Sugerencia de hora para empezar a comer: todavía se está aprendiendo (${gate.why}).` });
+      this.vista.set({ kind: 'note', text: `Sugerencia de hora para empezar a comer: todavía se está aprendiendo (${gate.why}).` });
       return;
     }
-    const a = adviseWait(d, m, s, this.data.foods(), fit, this.stats());
-    this.v.set(a.ok ? { kind: 'advice', head: a.head, detail: a.detail, evidence: a.evidence } : { kind: 'note', text: `No se sugiere hora para empezar a comer: ${a.reason}.` });
+    const consejo = adviseWait(dia, comida, ajustes, this.data.foods(), fit, this.stats());
+    this.vista.set(consejo.ok ? { kind: 'advice', head: consejo.head, detail: consejo.detail, evidence: consejo.evidence } : { kind: 'note', text: `No se sugiere hora para empezar a comer: ${consejo.reason}.` });
   }
 }

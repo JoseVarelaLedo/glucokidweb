@@ -9,28 +9,28 @@ export interface Store {
   /** Propietario de los datos con los que se trabaja (cada usuario tiene los suyos). */
   setUser(uid: string): void;
   loadSettings(): Promise<Settings | null>;
-  saveSettings(s: Settings): Promise<WriteResult>;
+  saveSettings(ajustes: Settings): Promise<WriteResult>;
   loadFoods(): Promise<Food[] | null>;
-  saveFoods(f: Food[]): Promise<WriteResult>;
+  saveFoods(alimentos: Food[]): Promise<WriteResult>;
   loadDay(date: string): Promise<DayRecord | null>;
-  saveDay(d: DayRecord): Promise<WriteResult>;
+  saveDay(dia: DayRecord): Promise<WriteResult>;
   loadRange(from: string, to: string): Promise<DayRecord[]>;
   /** Cambios en directo de un día (cuando otro cuidador lo edita). Devuelve la función para dejar de escuchar. */
-  watchDay(date: string, cb: (d: DayRecord) => void): () => void;
+  watchDay(date: string, alRecibir: (diaRecibido: DayRecord) => void): () => void;
   loadDocs(): Promise<DocItem[]>;
   loadDoc(slug: string): Promise<DocItem | null>;
-  saveDoc(d: DocItem): Promise<WriteResult>;
+  saveDoc(documento: DocItem): Promise<WriteResult>;
   deleteDoc(slug: string): Promise<void>;
-  pushAlert(a: AlertItem): Promise<void>;
+  pushAlert(aviso: AlertItem): Promise<void>;
   /** Avisos nuevos desde `sinceMs`. */
-  watchAlerts(sinceMs: number, cb: (a: AlertItem[]) => void): () => void;
+  watchAlerts(sinceMs: number, alRecibirAvisos: (avisos: AlertItem[]) => void): () => void;
 }
 
 /* ------------------------------------------------------------------ */
 /* Modo local: localStorage del navegador                              */
 /* ------------------------------------------------------------------ */
 
-const P = 'glucokid:';
+const PREFIJO_CLAVE_LOCAL = 'glucokid:';
 
 export class LocalStore implements Store {
   async init(): Promise<void> {}
@@ -38,53 +38,53 @@ export class LocalStore implements Store {
 
   private read<T>(key: string): T | null {
     try {
-      const v = localStorage.getItem(P + key);
-      return v ? (JSON.parse(v) as T) : null;
+      const contenido = localStorage.getItem(PREFIJO_CLAVE_LOCAL + key);
+      return contenido ? (JSON.parse(contenido) as T) : null;
     } catch {
       return null;
     }
   }
 
   private write(key: string, value: unknown): void {
-    localStorage.setItem(P + key, JSON.stringify(value));
+    localStorage.setItem(PREFIJO_CLAVE_LOCAL + key, JSON.stringify(value));
   }
 
   async loadSettings(): Promise<Settings | null> {
     return this.read<Settings>('settings');
   }
-  async saveSettings(s: Settings): Promise<WriteResult> {
-    this.write('settings', s);
+  async saveSettings(ajustes: Settings): Promise<WriteResult> {
+    this.write('settings', ajustes);
     return 'saved';
   }
   async loadFoods(): Promise<Food[] | null> {
     return this.read<Food[]>('foods');
   }
-  async saveFoods(f: Food[]): Promise<WriteResult> {
-    this.write('foods', f);
+  async saveFoods(alimentos: Food[]): Promise<WriteResult> {
+    this.write('foods', alimentos);
     return 'saved';
   }
   async loadDay(date: string): Promise<DayRecord | null> {
     return this.read<DayRecord>('day:' + date);
   }
-  async saveDay(d: DayRecord): Promise<WriteResult> {
+  async saveDay(dia: DayRecord): Promise<WriteResult> {
     // Una copia en pantalla sin la serie del sensor (cargada antes de importar) no debe borrarla.
-    if (d.sensor === undefined) {
-      const old = this.read<DayRecord>('day:' + d.date);
-      if (old?.sensor) d = { ...d, sensor: old.sensor };
+    if (dia.sensor === undefined) {
+      const old = this.read<DayRecord>('day:' + dia.date);
+      if (old?.sensor) dia = { ...dia, sensor: old.sensor };
     }
-    this.write('day:' + d.date, d);
+    this.write('day:' + dia.date, dia);
     return 'saved';
   }
   async loadRange(from: string, to: string): Promise<DayRecord[]> {
     const out: DayRecord[] = [];
-    const prefix = P + 'day:';
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!k || !k.startsWith(prefix)) continue;
-      const date = k.slice(prefix.length);
+    const prefix = PREFIJO_CLAVE_LOCAL + 'day:';
+    for (let indice = 0; indice < localStorage.length; indice++) {
+      const clave = localStorage.key(indice);
+      if (!clave || !clave.startsWith(prefix)) continue;
+      const date = clave.slice(prefix.length);
       if (date >= from && date <= to) {
-        const d = this.read<DayRecord>('day:' + date);
-        if (d) out.push(d);
+        const dia = this.read<DayRecord>('day:' + date);
+        if (dia) out.push(dia);
       }
     }
     return out;
@@ -97,16 +97,16 @@ export class LocalStore implements Store {
     return this.read<DocItem[]>('docs') ?? [];
   }
   async loadDoc(slug: string): Promise<DocItem | null> {
-    return (await this.loadDocs()).find((d) => d.slug === slug) ?? null;
+    return (await this.loadDocs()).find((documento) => documento.slug === slug) ?? null;
   }
-  async saveDoc(d: DocItem): Promise<WriteResult> {
-    const all = (await this.loadDocs()).filter((x) => x.slug !== d.slug);
-    all.push(d);
+  async saveDoc(documento: DocItem): Promise<WriteResult> {
+    const all = (await this.loadDocs()).filter((documentoExistente) => documentoExistente.slug !== documento.slug);
+    all.push(documento);
     this.write('docs', all);
     return 'saved';
   }
   async deleteDoc(slug: string): Promise<void> {
-    this.write('docs', (await this.loadDocs()).filter((x) => x.slug !== slug));
+    this.write('docs', (await this.loadDocs()).filter((documento) => documento.slug !== slug));
   }
   async pushAlert(): Promise<void> {}
   watchAlerts(): () => void {
@@ -125,13 +125,13 @@ export class LocalStore implements Store {
 /* ------------------------------------------------------------------ */
 
 export class FirestoreStore implements Store {
-  private fs!: typeof import('firebase/firestore');
+  private firestore!: typeof import('firebase/firestore');
   private db!: Firestore;
   private uid = '';
 
   async init(): Promise<void> {
     this.db = await getDb();
-    this.fs = await import('firebase/firestore');
+    this.firestore = await import('firebase/firestore');
   }
 
   setUser(uid: string): void {
@@ -140,7 +140,7 @@ export class FirestoreStore implements Store {
 
   private ref(...path: string[]) {
     if (!this.uid) throw new Error('Sin usuario seleccionado');
-    return this.fs.doc(this.db, 'users', this.uid, ...(path as [string, ...string[]]));
+    return this.firestore.doc(this.db, 'users', this.uid, ...(path as [string, ...string[]]));
   }
 
   /**
@@ -148,81 +148,81 @@ export class FirestoreStore implements Store {
    * Si tarda más de 4 s damos el cambio por "en cola": ya está en el dispositivo
    * y se sincroniza solo al volver la conexión.
    */
-  private async commit(p: Promise<void>): Promise<WriteResult> {
+  private async commit(escritura: Promise<void>): Promise<WriteResult> {
     return Promise.race([
-      p.then((): WriteResult => 'saved'),
+      escritura.then((): WriteResult => 'saved'),
       new Promise<WriteResult>((resolve) => setTimeout(() => resolve('queued'), 4000)),
     ]);
   }
 
   async loadSettings(): Promise<Settings | null> {
-    const snap = await this.fs.getDoc(this.ref('config', 'settings'));
-    return snap.exists() ? (snap.data() as Settings) : null;
+    const instantanea = await this.firestore.getDoc(this.ref('config', 'settings'));
+    return instantanea.exists() ? (instantanea.data() as Settings) : null;
   }
-  async saveSettings(s: Settings): Promise<WriteResult> {
-    return this.commit(this.fs.setDoc(this.ref('config', 'settings'), s));
+  async saveSettings(ajustes: Settings): Promise<WriteResult> {
+    return this.commit(this.firestore.setDoc(this.ref('config', 'settings'), ajustes));
   }
 
   async loadFoods(): Promise<Food[] | null> {
-    const snap = await this.fs.getDoc(this.ref('config', 'foods'));
-    return snap.exists() ? ((snap.data() as { items: Food[] }).items ?? null) : null;
+    const instantanea = await this.firestore.getDoc(this.ref('config', 'foods'));
+    return instantanea.exists() ? ((instantanea.data() as { items: Food[] }).items ?? null) : null;
   }
   async saveFoods(items: Food[]): Promise<WriteResult> {
-    return this.commit(this.fs.setDoc(this.ref('config', 'foods'), { items }));
+    return this.commit(this.firestore.setDoc(this.ref('config', 'foods'), { items }));
   }
 
   async loadDay(date: string): Promise<DayRecord | null> {
-    const snap = await this.fs.getDoc(this.ref('days', date));
-    return snap.exists() ? (snap.data() as DayRecord) : null;
+    const instantanea = await this.firestore.getDoc(this.ref('days', date));
+    return instantanea.exists() ? (instantanea.data() as DayRecord) : null;
   }
-  async saveDay(d: DayRecord): Promise<WriteResult> {
-    return this.commit(this.fs.setDoc(this.ref('days', d.date), { ...d, updatedAt: Date.now() }, { merge: true }));
+  async saveDay(dia: DayRecord): Promise<WriteResult> {
+    return this.commit(this.firestore.setDoc(this.ref('days', dia.date), { ...dia, updatedAt: Date.now() }, { merge: true }));
   }
 
   async loadRange(from: string, to: string): Promise<DayRecord[]> {
-    const { collection, query, where, documentId, getDocs } = this.fs;
-    const q = query(
+    const { collection, query, where, documentId, getDocs } = this.firestore;
+    const consulta = query(
       collection(this.db, 'users', this.uid, 'days'),
       where(documentId(), '>=', from),
       where(documentId(), '<=', to),
     );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as DayRecord);
+    const instantanea = await getDocs(consulta);
+    return instantanea.docs.map((documento) => documento.data() as DayRecord);
   }
 
-  watchDay(date: string, cb: (d: DayRecord) => void): () => void {
-    return this.fs.onSnapshot(this.ref('days', date), (snap) => {
+  watchDay(date: string, alRecibir: (dia: DayRecord) => void): () => void {
+    return this.firestore.onSnapshot(this.ref('days', date), (instantanea) => {
       // Ignoramos el "eco" de nuestras propias escrituras pendientes
-      if (snap.metadata.hasPendingWrites || !snap.exists()) return;
-      cb(snap.data() as DayRecord);
+      if (instantanea.metadata.hasPendingWrites || !instantanea.exists()) return;
+      alRecibir(instantanea.data() as DayRecord);
     });
   }
 
   async loadDocs(): Promise<DocItem[]> {
-    const snap = await this.fs.getDocs(this.fs.collection(this.db, 'users', this.uid, 'docs'));
-    return snap.docs.map((d) => d.data() as DocItem).sort((a, b) => a.title.localeCompare(b.title, 'es'));
+    const instantanea = await this.firestore.getDocs(this.firestore.collection(this.db, 'users', this.uid, 'docs'));
+    return instantanea.docs.map((documento) => documento.data() as DocItem).sort((primero, segundo) => primero.title.localeCompare(segundo.title, 'es'));
   }
   async loadDoc(slug: string): Promise<DocItem | null> {
-    const snap = await this.fs.getDoc(this.ref('docs', slug));
-    return snap.exists() ? (snap.data() as DocItem) : null;
+    const instantanea = await this.firestore.getDoc(this.ref('docs', slug));
+    return instantanea.exists() ? (instantanea.data() as DocItem) : null;
   }
-  async saveDoc(d: DocItem): Promise<WriteResult> {
-    return this.commit(this.fs.setDoc(this.ref('docs', d.slug), d));
+  async saveDoc(documento: DocItem): Promise<WriteResult> {
+    return this.commit(this.firestore.setDoc(this.ref('docs', documento.slug), documento));
   }
   async deleteDoc(slug: string): Promise<void> {
-    await this.fs.deleteDoc(this.ref('docs', slug));
+    await this.firestore.deleteDoc(this.ref('docs', slug));
   }
 
-  async pushAlert(a: AlertItem): Promise<void> {
+  async pushAlert(aviso: AlertItem): Promise<void> {
     // id determinista: si dos dispositivos detectan la misma lectura, solo queda un aviso
-    await this.fs.setDoc(this.ref('alerts', a.id), a);
+    await this.firestore.setDoc(this.ref('alerts', aviso.id), aviso);
   }
-  watchAlerts(sinceMs: number, cb: (a: AlertItem[]) => void): () => void {
-    const { collection, query, where, onSnapshot } = this.fs;
-    const q = query(collection(this.db, 'users', this.uid, 'alerts'), where('at', '>=', sinceMs));
-    return onSnapshot(q, (snap) => {
-      const added = snap.docChanges().filter((c) => c.type === 'added').map((c) => c.doc.data() as AlertItem);
-      if (added.length) cb(added);
+  watchAlerts(sinceMs: number, alRecibir: (avisos: AlertItem[]) => void): () => void {
+    const { collection, query, where, onSnapshot } = this.firestore;
+    const consulta = query(collection(this.db, 'users', this.uid, 'alerts'), where('at', '>=', sinceMs));
+    return onSnapshot(consulta, (instantanea) => {
+      const added = instantanea.docChanges().filter((cambio) => cambio.type === 'added').map((cambio) => cambio.doc.data() as AlertItem);
+      if (added.length) alRecibir(added);
     });
   }
 }

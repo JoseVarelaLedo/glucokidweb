@@ -22,7 +22,7 @@
 import { signal } from '@angular/core';
 import { FOOD_GROUPS, makeDefaultModel } from './defaults';
 import { classify } from './glucose';
-import { KALMAN, kInit, kPredict, kSd, kUpdate } from './kalman';
+import { KALMAN, iniciarKalman, predecirKalman, desviacionKalman, corregirKalman } from './kalman';
 import { Arrow, DayRecord, Food, Meal, PredictModel, Reading, Settings } from './models';
 
 /* ------------------------------------------------------------------ */
@@ -30,23 +30,23 @@ import { Arrow, DayRecord, Food, Meal, PredictModel, Reading, Settings } from '.
 /* ------------------------------------------------------------------ */
 
 /** "HH:mm" → minutos desde las 00:00 (null si está vacío o mal formado). */
-export function toMin(t: string | null | undefined): number | null {
-  if (!t) return null;
-  const m = /^(\d{1,2}):(\d{2})$/.exec(t);
-  if (!m) return null;
-  const h = Number(m[1]);
-  const mi = Number(m[2]);
-  if (h > 23 || mi > 59) return null;
-  return h * 60 + mi;
+export function horaAMinutos(horaTexto: string | null | undefined): number | null {
+  if (!horaTexto) return null;
+  const coincidencia = /^(\d{1,2}):(\d{2})$/.exec(horaTexto);
+  if (!coincidencia) return null;
+  const horas = Number(coincidencia[1]);
+  const minutos = Number(coincidencia[2]);
+  if (horas > 23 || minutos > 59) return null;
+  return horas * 60 + minutos;
 }
 
-export function fmtTime(min: number): string {
-  const m = Math.round(min);
-  return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+export function formatearHora(min: number): string {
+  const minutosRedondeados = Math.round(min);
+  return `${String(Math.floor(minutosRedondeados / 60) % 24).padStart(2, '0')}:${String(minutosRedondeados % 60).padStart(2, '0')}`;
 }
 
-const norm = (s: string): string =>
-  s
+const normalizarTexto = (texto: string): string =>
+  texto
     .toLowerCase()
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
@@ -55,43 +55,43 @@ const norm = (s: string): string =>
     .trim();
 
 /** "40 g", "1,5 kg", "200 ml", "1/2 l" → gramos (los líquidos se asimilan a 1 g/ml). null si no se entiende. */
-export function parseGrams(q: string | null | undefined): number | null {
-  if (!q) return null;
-  const m = /(\d+(?:[.,]\d+)?)\s*(kg|gramos?|gr|g|ml|cl|l|litros?)\b/i.exec(q.trim());
-  if (!m) return null;
-  const n = Number(m[1].replace(',', '.'));
-  if (!Number.isFinite(n)) return null;
-  const u = m[2].toLowerCase();
-  if (u === 'kg') return n * 1000;
-  if (u.startsWith('l')) return n * 1000;
-  if (u === 'cl') return n * 10;
-  return n; // g, gr, gramos, ml
+export function parseGrams(cantidadTexto: string | null | undefined): number | null {
+  if (!cantidadTexto) return null;
+  const coincidencia = /(\d+(?:[.,]\d+)?)\s*(kg|gramos?|gr|g|ml|cl|l|litros?)\b/i.exec(cantidadTexto.trim());
+  if (!coincidencia) return null;
+  const valor = Number(coincidencia[1].replace(',', '.'));
+  if (!Number.isFinite(valor)) return null;
+  const unidad = coincidencia[2].toLowerCase();
+  if (unidad === 'kg') return valor * 1000;
+  if (unidad.startsWith('l')) return valor * 1000;
+  if (unidad === 'cl') return valor * 10;
+  return valor; // g, gr, gramos, ml
 }
 
 export function findFood(name: string, foods: Food[]): Food | null {
-  const n = norm(name);
-  if (n.length < 3) return null;
-  const exact = foods.find((f) => norm(f.name) === n);
+  const nombreNormalizado = normalizarTexto(name);
+  if (nombreNormalizado.length < 3) return null;
+  const exact = foods.find((alimento) => normalizarTexto(alimento.name) === nombreNormalizado);
   if (exact) return exact;
   // coincidencia parcial: "pasta" ↔ "pasta cocida" (se elige la más larga para ser lo más específico)
-  const cands = foods.filter((f) => {
-    const fn = norm(f.name);
-    return fn.length >= 3 && (fn.includes(n) || n.includes(fn));
+  const cands = foods.filter((alimento) => {
+    const nombreAlimento = normalizarTexto(alimento.name);
+    return nombreAlimento.length >= 3 && (nombreAlimento.includes(nombreNormalizado) || nombreNormalizado.includes(nombreAlimento));
   });
-  cands.sort((a, b) => norm(b.name).length - norm(a.name).length);
+  cands.sort((primero, segundo) => normalizarTexto(segundo.name).length - normalizarTexto(primero.name).length);
   return cands[0] ?? null;
 }
 
 // Por nombre y no por posición: así se pueden añadir o reordenar grupos sin romper la detección de grasas.
-const FAT_GROUP: string = FOOD_GROUPS.find((g) => g.startsWith('Proteínas y grasas')) ?? '';
+const FAT_GROUP: string = FOOD_GROUPS.find((grupo) => grupo.startsWith('Proteínas y grasas')) ?? '';
 
 /**
  * Alimento del catálogo sin hidratos (0 g por 100 g, como el brócoli, el pollo o el aceite): sus raciones no aportan hidratos
  * y no cuentan en ninguna suma. Un alimento que no está en el catálogo se cuenta tal cual lo anotado (no se puede saber).
  */
 export function isCarbFree(name: string | null | undefined, foods: Food[]): boolean {
-  const f = findFood(name ?? '', foods);
-  return !!f && f.carbsPer100g <= 0;
+  const alimento = findFood(name ?? '', foods);
+  return !!alimento && alimento.carbsPer100g <= 0;
 }
 
 /**
@@ -104,11 +104,11 @@ export function planCarbs(plan: { harinas?: number | null; fruta?: number | null
 
 /** Raciones de hidratos de una comida: las anotadas, sin las de alimentos sin hidratos. */
 export function mealRations(meal: Meal, foods: Food[]): number {
-  let n = 0;
+  let totalRaciones = 0;
   for (const it of meal.items ?? []) {
-    if (typeof it.rations === 'number' && Number.isFinite(it.rations) && !isCarbFree(it.name, foods)) n += it.rations;
+    if (typeof it.rations === 'number' && Number.isFinite(it.rations) && !isCarbFree(it.name, foods)) totalRaciones += it.rations;
   }
-  return n;
+  return totalRaciones;
 }
 
 export interface MealCarbs {
@@ -125,7 +125,7 @@ export interface MealCarbs {
  * no hace falta que el alimento esté en el catálogo). Los registros antiguos, con cantidad en texto («200 g»),
  * se siguen estimando con el catálogo de alimentos.
  */
-export function mealCarbs(meal: Meal, foods: Food[], gPerRation = 10): MealCarbs {
+export function mealCarbs(meal: Meal, foods: Food[], gramosPorRacion = 10): MealCarbs {
   let grams = 0;
   let rations = 0;
   let matched = 0;
@@ -134,27 +134,27 @@ export function mealCarbs(meal: Meal, foods: Food[], gPerRation = 10): MealCarbs
   for (const it of meal.items) {
     const name = it.name?.trim();
     if (!name) continue;
-    const f = findFood(name, foods);
-    if (f?.group === FAT_GROUP) hasFat = true;
+    const alimento = findFood(name, foods);
+    if (alimento?.group === FAT_GROUP) hasFat = true;
     // sin hidratos en el catálogo: no suma nada, ni siquiera con raciones anotadas
-    if (f && f.carbsPer100g <= 0) continue;
+    if (alimento && alimento.carbsPer100g <= 0) continue;
     if (typeof it.rations === 'number' && Number.isFinite(it.rations) && it.rations >= 0) {
       rations += it.rations;
-      grams += it.rations * gPerRation;
+      grams += it.rations * gramosPorRacion;
       matched++;
       continue;
     }
-    if (!f) {
+    if (!alimento) {
       unknown.push(`${name} (sin raciones)`);
       continue;
     }
-    const g = parseGrams(it.quantity);
-    if (g === null) {
-      if (f.carbsPer100g > 0) unknown.push(`${name} (sin raciones)`);
+    const gramosIndicados = parseGrams(it.quantity);
+    if (gramosIndicados === null) {
+      if (alimento.carbsPer100g > 0) unknown.push(`${name} (sin raciones)`);
       continue;
     }
     matched++;
-    grams += (f.carbsPer100g * g) / 100;
+    grams += (alimento.carbsPer100g * gramosIndicados) / 100;
   }
   return { grams, rations, unknown, hasFat, matched };
 }
@@ -163,37 +163,37 @@ export function mealCarbs(meal: Meal, foods: Food[], gPerRation = 10): MealCarbs
 /* Curvas                                                               */
 /* ------------------------------------------------------------------ */
 
-export function sanitizeModel(m?: Partial<PredictModel> | null): PredictModel {
-  const d = makeDefaultModel();
-  const dia = Math.min(Math.max(Number(m?.diaMin) || d.diaMin, 120), 480);
-  const peak = Math.min(Math.max(Number(m?.peakMin) || d.peakMin, 30), dia * 0.45);
-  const carb = Math.min(Math.max(Number(m?.carbMin) || d.carbMin, 60), 480);
-  const carbFat = Math.min(Math.max(Number(m?.carbMinFat) || d.carbMinFat, carb), 600);
-  return { diaMin: dia, peakMin: peak, carbMin: carb, carbMinFat: carbFat };
+export function sanitizeModel(modelo?: Partial<PredictModel> | null): PredictModel {
+  const modeloPorDefecto = makeDefaultModel();
+  const duracionInsulina = Math.min(Math.max(Number(modelo?.diaMin) || modeloPorDefecto.diaMin, 120), 480);
+  const picoInsulina = Math.min(Math.max(Number(modelo?.peakMin) || modeloPorDefecto.peakMin, 30), duracionInsulina * 0.45);
+  const duracionHidratos = Math.min(Math.max(Number(modelo?.carbMin) || modeloPorDefecto.carbMin, 60), 480);
+  const duracionHidratosConGrasa = Math.min(Math.max(Number(modelo?.carbMinFat) || modeloPorDefecto.carbMinFat, duracionHidratos), 600);
+  return { diaMin: duracionInsulina, peakMin: picoInsulina, carbMin: duracionHidratos, carbMinFat: duracionHidratosConGrasa };
 }
 
 /** Fracción de la dosis que AÚN queda activa a los t minutos (curva exponencial de OpenAPS). */
-export function iobFraction(t: number, model: PredictModel): number {
-  const td = model.diaMin;
-  const tp = model.peakMin;
-  if (t <= 0) return 1;
-  if (t >= td) return 0;
-  const tau = (tp * (1 - tp / td)) / (1 - (2 * tp) / td);
-  const a = (2 * tau) / td;
-  const S = 1 / (1 - a + (1 + a) * Math.exp(-td / tau));
-  const v = 1 - S * (1 - a) * (((t * t) / (tau * td * (1 - a)) - t / tau - 1) * Math.exp(-t / tau) + 1);
-  return Math.min(1, Math.max(0, v));
+export function fraccionInsulinaActiva(minutosDesdeDosis: number, model: PredictModel): number {
+  const duracionAccion = model.diaMin;
+  const minutoPico = model.peakMin;
+  if (minutosDesdeDosis <= 0) return 1;
+  if (minutosDesdeDosis >= duracionAccion) return 0;
+  const constanteTiempo = (minutoPico * (1 - minutoPico / duracionAccion)) / (1 - (2 * minutoPico) / duracionAccion);
+  const relacionTiempoDuracion = (2 * constanteTiempo) / duracionAccion;
+  const factorEscala = 1 / (1 - relacionTiempoDuracion + (1 + relacionTiempoDuracion) * Math.exp(-duracionAccion / constanteTiempo));
+  const fraccion = 1 - factorEscala * (1 - relacionTiempoDuracion) * (((minutosDesdeDosis * minutosDesdeDosis) / (constanteTiempo * duracionAccion * (1 - relacionTiempoDuracion)) - minutosDesdeDosis / constanteTiempo - 1) * Math.exp(-minutosDesdeDosis / constanteTiempo) + 1);
+  return Math.min(1, Math.max(0, fraccion));
 }
 
 const CARB_DELAY_MIN = 10;
 
 /** Fracción de los hidratos ya absorbida a los t minutos (parabólica, con un pequeño retraso). */
-export function carbAbsorbed(t: number, durationMin: number): number {
-  const tt = t - CARB_DELAY_MIN;
-  if (tt <= 0) return 0;
-  if (tt >= durationMin) return 1;
-  const x = tt / durationMin;
-  return x < 0.5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x);
+export function carbAbsorbed(minutosDesdeComida: number, durationMin: number): number {
+  const minutosTrasRetraso = minutosDesdeComida - CARB_DELAY_MIN;
+  if (minutosTrasRetraso <= 0) return 0;
+  if (minutosTrasRetraso >= durationMin) return 1;
+  const avance = minutosTrasRetraso / durationMin;
+  return avance < 0.5 ? 2 * avance * avance : 1 - 2 * (1 - avance) * (1 - avance);
 }
 
 /** mg/dL/min típicos de cada flecha del monitor. */
@@ -221,7 +221,7 @@ export const SLOTS: Array<{ id: Slot; label: string; from: number; to: number }>
   { id: 'mediodia', label: 'Mediodía (11–17 h)', from: 660, to: 1020 },
   { id: 'noche', label: 'Tarde y noche (desde las 17 h)', from: 1020, to: 1441 },
 ];
-export const slotOf = (t: number): Slot => (SLOTS.find((x) => t >= x.from && t < x.to) ?? SLOTS[2]).id;
+export const slotOf = (minutoDelDia: number): Slot => (SLOTS.find((franja) => minutoDelDia >= franja.from && minutoDelDia < franja.to) ?? SLOTS[2]).id;
 
 export interface SlotFit {
   active: boolean;
@@ -259,26 +259,26 @@ export interface ResidualCtx {
   fat: boolean;
 }
 /** Corrección (mg/dL) para cada instante `hs` (min desde el inicio) dada la previsión base `deltas` (mg/dL sobre la glucemia inicial). */
-export type ResidualHook = (ctx: ResidualCtx, hs: number[], deltas: number[]) => number[];
+export type ResidualHook = (contexto: ResidualCtx, minutosDesdeInicio: number[], deltas: number[]) => number[];
 /** Corrección aprendida activa (la usa solo la curva que se enseña, no la evaluación del modelo). */
 export const residualHook = signal<ResidualHook | null>(null);
 export const modelFit = signal<ModelFit>(NO_FIT);
 
 /** Clave de los Ajustes de los que depende el ajuste aprendido. */
-export function fitKey(s: Settings): string {
-  return JSON.stringify([s.isf, s.gramsPerRation, s.unitsPerRation, sanitizeModel(s.model)]);
+export function fitKey(ajustes: Settings): string {
+  return JSON.stringify([ajustes.isf, ajustes.gramsPerRation, ajustes.unitsPerRation, sanitizeModel(ajustes.model)]);
 }
 
 /** Serie del sensor (`[minuto, mg/dL, …]`) → puntos ordenados. */
 export function sensorPoints(series: number[] | undefined | null): CurvePoint[] {
   const out: CurvePoint[] = [];
   if (!series) return out;
-  for (let i = 0; i + 1 < series.length; i += 2) {
-    const t = Number(series[i]);
-    const g = Number(series[i + 1]);
-    if (Number.isFinite(t) && Number.isFinite(g) && g > 0) out.push({ t, g });
+  for (let indice = 0; indice + 1 < series.length; indice += 2) {
+    const minuto = Number(series[indice]);
+    const glucosa = Number(series[indice + 1]);
+    if (Number.isFinite(minuto) && Number.isFinite(glucosa) && glucosa > 0) out.push({ t: minuto, g: glucosa });
   }
-  return out.sort((x, y) => x.t - y.t);
+  return out.sort((primero, segundo) => primero.t - segundo.t);
 }
 
 /* ------------------------------------------------------------------ */
@@ -306,37 +306,37 @@ export interface DayEvents {
   issues: Array<{ mealId: string; text: string }>;
 }
 
-export function dayEvents(day: DayRecord, s: Settings, foods: Food[]): DayEvents {
-  const model = sanitizeModel(s.model);
-  const gPerRation = s.gramsPerRation > 0 ? s.gramsPerRation : 10;
+export function dayEvents(day: DayRecord, ajustes: Settings, foods: Food[]): DayEvents {
+  const model = sanitizeModel(ajustes.model);
+  const gramosPorRacion = ajustes.gramsPerRation > 0 ? ajustes.gramsPerRation : 10;
   const out: DayEvents = { insulin: [], carbs: [], issues: [] };
 
-  for (const m of day.meals) {
-    if (m.kind !== 'rapida') continue;
-    const tIns = toMin(m.before.time);
-    const units = m.before.units ?? 0;
-    const items = m.items.filter((i) => i.name?.trim());
+  for (const comida of day.meals) {
+    if (comida.kind !== 'rapida') continue;
+    const minutoInyeccion = horaAMinutos(comida.before.time);
+    const units = comida.before.units ?? 0;
+    const items = comida.items.filter((alimento) => alimento.name?.trim());
 
     if (units > 0) {
-      if (tIns === null) out.issues.push({ mealId: m.injectionId, text: `${m.name}: falta la hora de la dosis; no se puede incluir en la previsión.` });
-      else out.insulin.push({ t: tIns, units, label: m.name });
+      if (minutoInyeccion === null) out.issues.push({ mealId: comida.injectionId, text: `${comida.name}: falta la hora de la dosis; no se puede incluir en la previsión.` });
+      else out.insulin.push({ t: minutoInyeccion, units, label: comida.name });
     }
     if (items.length) {
-      const c = mealCarbs(m, foods, gPerRation);
-      const tFood = toMin(m.foodTime) ?? tIns;
-      if (c.unknown.length) {
-        out.issues.push({ mealId: m.injectionId, text: `${m.name}: no se han podido estimar los hidratos de ${c.unknown.join(', ')}.` });
+      const estimacion = mealCarbs(comida, foods, gramosPorRacion);
+      const minutoComida = horaAMinutos(comida.foodTime) ?? minutoInyeccion;
+      if (estimacion.unknown.length) {
+        out.issues.push({ mealId: comida.injectionId, text: `${comida.name}: no se han podido estimar los hidratos de ${estimacion.unknown.join(', ')}.` });
       }
-      if (c.grams > 0) {
-        if (tFood === null) out.issues.push({ mealId: m.injectionId, text: `${m.name}: falta la hora de la comida.` });
-        else out.carbs.push({ mealId: m.injectionId, t: tFood, grams: c.grams, durationMin: c.hasFat ? model.carbMinFat : model.carbMin, label: m.name });
+      if (estimacion.grams > 0) {
+        if (minutoComida === null) out.issues.push({ mealId: comida.injectionId, text: `${comida.name}: falta la hora de la comida.` });
+        else out.carbs.push({ mealId: comida.injectionId, t: minutoComida, grams: estimacion.grams, durationMin: estimacion.hasFat ? model.carbMinFat : model.carbMin, label: comida.name });
       }
     }
   }
-  for (const x of day.extras) {
-    const g = (x.extraRations ?? 0) * gPerRation;
-    const t = toMin(x.time);
-    if (g > 0 && t !== null) out.carbs.push({ t, grams: g, durationMin: model.carbMin, label: 'Raciones adicionales' });
+  for (const lecturaExtra of day.extras) {
+    const gramos = (lecturaExtra.extraRations ?? 0) * gramosPorRacion;
+    const minuto = horaAMinutos(lecturaExtra.time);
+    if (gramos > 0 && minuto !== null) out.carbs.push({ t: minuto, grams: gramos, durationMin: model.carbMin, label: 'Raciones adicionales' });
   }
   return out;
 }
@@ -346,11 +346,11 @@ export function dayEvents(day: DayRecord, s: Settings, foods: Food[]): DayEvents
  * `onlyBefore`: si se indica, solo cuenta las dosis anteriores a ese minuto
  * (sirve para saber cuánta insulina "heredada" había al empezar una comida).
  */
-export function iobAt(events: DayEvents, t: number, s: Settings, onlyBefore = Infinity): number {
-  const model = sanitizeModel(s.model);
-  let u = 0;
-  for (const e of events.insulin) if (e.t <= t && e.t < onlyBefore) u += e.units * iobFraction(t - e.t, model);
-  return u;
+export function insulinaActivaEn(events: DayEvents, minuto: number, ajustes: Settings, onlyBefore = Infinity): number {
+  const model = sanitizeModel(ajustes.model);
+  let unidadesActivas = 0;
+  for (const dosis of events.insulin) if (dosis.t <= minuto && dosis.t < onlyBefore) unidadesActivas += dosis.units * fraccionInsulinaActiva(minuto - dosis.t, model);
+  return unidadesActivas;
 }
 
 /* ------------------------------------------------------------------ */
@@ -426,74 +426,74 @@ export const DEVIATION_TOLERANCE = 25; // mg/dL: por debajo se considera "acorde
 export const DEVIATION_ALERT = 40; // mg/dL: a partir de aquí se explica la desviación
 
 /** Efecto acumulado de comidas (c, sube) e insulina (i, baja), en mg/dL positivos, en el minuto t. */
-export function effectParts(ev: DayEvents, t: number, isf: number, gPerUnit: number, model: PredictModel, until: number): { c: number; i: number } {
-  const csf = isf / gPerUnit; // mg/dL por gramo
-  let c = 0;
-  let i = 0;
-  for (const x of ev.carbs) if (x.t < until) c += csf * x.grams * carbAbsorbed(t - x.t, x.durationMin);
-  for (const x of ev.insulin) if (x.t < until) i += isf * x.units * (1 - iobFraction(t - x.t, model));
-  return { c, i };
+export function effectParts(eventos: DayEvents, minuto: number, factorSensibilidad: number, gramosPorUnidad: number, model: PredictModel, until: number): { c: number; i: number } {
+  const efectoPorGramo = factorSensibilidad / gramosPorUnidad; // mg/dL por gramo
+  let efectoHidratos = 0;
+  let efectoInsulina = 0;
+  for (const eventoHidratos of eventos.carbs) if (eventoHidratos.t < until) efectoHidratos += efectoPorGramo * eventoHidratos.grams * carbAbsorbed(minuto - eventoHidratos.t, eventoHidratos.durationMin);
+  for (const eventoInsulina of eventos.insulin) if (eventoInsulina.t < until) efectoInsulina += factorSensibilidad * eventoInsulina.units * (1 - fraccionInsulinaActiva(minuto - eventoInsulina.t, model));
+  return { c: efectoHidratos, i: efectoInsulina };
 }
 
 /** Efecto neto (mg/dL) en el minuto t, con el ajuste aprendido (a = hidratos, b = insulina). */
-function effect(ev: DayEvents, t: number, isf: number, gPerUnit: number, model: PredictModel, until: number, a = 1, b = 1): number {
-  const p = effectParts(ev, t, isf, gPerUnit, model, until);
-  return a * p.c - b * p.i;
+function effect(eventos: DayEvents, minuto: number, factorSensibilidad: number, gramosPorUnidad: number, model: PredictModel, until: number, multiplicadorHidratos = 1, multiplicadorInsulina = 1): number {
+  const partes = effectParts(eventos, minuto, factorSensibilidad, gramosPorUnidad, model, until);
+  return multiplicadorHidratos * partes.c - multiplicadorInsulina * partes.i;
 }
 
 function measuredPoints(day: DayRecord): MeasuredPoint[] {
   const out: MeasuredPoint[] = [];
-  const add = (r: Reading, kind: MeasuredPoint['kind'], label: string, note?: string) => {
-    const t = toMin(r.time);
-    if (t === null || r.value === null || r.value === undefined) return;
-    out.push({ t, g: r.value, arrow: r.arrow, kind, label, note });
+  const add = (lectura: Reading, kind: MeasuredPoint['kind'], label: string, note?: string) => {
+    const minuto = horaAMinutos(lectura.time);
+    if (minuto === null || lectura.value === null || lectura.value === undefined) return;
+    out.push({ t: minuto, g: lectura.value, arrow: lectura.arrow, kind, label, note });
   };
-  for (const m of day.meals) {
-    add(m.before, 'before', m.kind === 'lenta' ? m.name : `Antes de ${m.name.toLowerCase()}`);
-    add(m.after, 'after', `Al terminar ${m.name.toLowerCase()}`);
+  for (const comida of day.meals) {
+    add(comida.before, 'before', comida.kind === 'lenta' ? comida.name : `Antes de ${comida.name.toLowerCase()}`);
+    add(comida.after, 'after', `Al terminar ${comida.name.toLowerCase()}`);
   }
-  for (const x of day.extras) add(x, x.source === 'capilar' ? 'capilar' : 'monitor', 'Medición intermedia', x.note);
-  for (const a of day.activities) {
+  for (const lecturaExtra of day.extras) add(lecturaExtra, lecturaExtra.source === 'capilar' ? 'capilar' : 'monitor', 'Medición intermedia', lecturaExtra.note);
+  for (const actividad of day.activities) {
     // las lecturas de ejercicio no llevan hora propia: se sitúan en el inicio y el final del intervalo
-    const s0 = toMin(a.start);
-    const e0 = toMin(a.end);
-    if (s0 !== null && a.before.value !== null) out.push({ t: s0, g: a.before.value, arrow: a.before.arrow, kind: 'ejercicio', label: `Antes de ${a.type || 'ejercicio'}` });
-    if (e0 !== null && a.after.value !== null) out.push({ t: e0, g: a.after.value, arrow: a.after.arrow, kind: 'ejercicio', label: `Al terminar ${a.type || 'ejercicio'}` });
+    const minutoInicio = horaAMinutos(actividad.start);
+    const minutoFin = horaAMinutos(actividad.end);
+    if (minutoInicio !== null && actividad.before.value !== null) out.push({ t: minutoInicio, g: actividad.before.value, arrow: actividad.before.arrow, kind: 'ejercicio', label: `Antes de ${actividad.type || 'ejercicio'}` });
+    if (minutoFin !== null && actividad.after.value !== null) out.push({ t: minutoFin, g: actividad.after.value, arrow: actividad.after.arrow, kind: 'ejercicio', label: `Al terminar ${actividad.type || 'ejercicio'}` });
   }
-  return out.sort((a, b) => a.t - b.t);
+  return out.sort((primero, segundo) => primero.t - segundo.t);
 }
 
-function exerciseNear(day: DayRecord, t0: number, tEnd: number): string | null {
-  for (const a of day.activities) {
-    const s = toMin(a.start);
-    const e = toMin(a.end) ?? s;
-    if (s === null || e === null) continue;
+function exerciseNear(day: DayRecord, minutoInicio: number, minutoFin: number): string | null {
+  for (const actividad of day.activities) {
+    const minutoInicioActividad = horaAMinutos(actividad.start);
+    const minutoFinActividad = horaAMinutos(actividad.end) ?? minutoInicioActividad;
+    if (minutoInicioActividad === null || minutoFinActividad === null) continue;
     // terminó en las 6 h previas, o transcurre/empieza dentro del episodio
-    if ((e <= t0 && t0 - e <= 360) || (s < tEnd && e >= t0)) return a.type || 'actividad física';
+    if ((minutoFinActividad <= minutoInicio && minutoInicio - minutoFinActividad <= 360) || (minutoInicioActividad < minutoFin && minutoFinActividad >= minutoInicio)) return actividad.type || 'actividad física';
   }
   return null;
 }
 
-export function analyzeDay(day: DayRecord, s: Settings, foods: Food[], fit: ModelFit | null = modelFit(), residual: ResidualHook | null = null): DayAnalysis {
-  const model = sanitizeModel(s.model);
-  const fitOk = !!fit && fit.key === fitKey(s);
-  const sensorPts = sensorPoints(day.sensor);
-  const isf = s.isf && s.isf > 0 ? s.isf : 0;
-  const gPerRation = s.gramsPerRation > 0 ? s.gramsPerRation : 10;
-  const uPerRation = s.unitsPerRation > 0 ? s.unitsPerRation : 1;
-  const gPerUnit = gPerRation / uPerRation;
-  const target = s.targetGlucose && s.targetGlucose > 0 ? s.targetGlucose : 150;
+export function analyzeDay(day: DayRecord, ajustes: Settings, foods: Food[], fit: ModelFit | null = modelFit(), residual: ResidualHook | null = null): DayAnalysis {
+  const model = sanitizeModel(ajustes.model);
+  const fitOk = !!fit && fit.key === fitKey(ajustes);
+  const puntosSensor = sensorPoints(day.sensor);
+  const factorSensibilidad = ajustes.isf && ajustes.isf > 0 ? ajustes.isf : 0;
+  const gramosPorRacion = ajustes.gramsPerRation > 0 ? ajustes.gramsPerRation : 10;
+  const unidadesPorRacion = ajustes.unitsPerRation > 0 ? ajustes.unitsPerRation : 1;
+  const gramosPorUnidad = gramosPorRacion / unidadesPorRacion;
+  const target = ajustes.targetGlucose && ajustes.targetGlucose > 0 ? ajustes.targetGlucose : 150;
 
   const measured = measuredPoints(day);
-  const events = dayEvents(day, s, foods);
+  const events = dayEvents(day, ajustes, foods);
   const doses = day.meals
-    .filter((m) => (m.before.units ?? 0) > 0 && toMin(m.before.time) !== null)
-    .map((m) => ({ t: toMin(m.before.time) as number, units: m.before.units as number, label: `${m.name} (${m.kind === 'lenta' ? 'lenta' : 'rápida'})` }));
+    .filter((comida) => (comida.before.units ?? 0) > 0 && horaAMinutos(comida.before.time) !== null)
+    .map((comida) => ({ t: horaAMinutos(comida.before.time) as number, units: comida.before.units as number, label: `${comida.name} (${comida.kind === 'lenta' ? 'lenta' : 'rápida'})` }));
 
   const general: Recommendation[] = [];
   const result: DayAnalysis = { measured, doses, episodes: [], general, ready: false };
 
-  if (!isf) {
+  if (!factorSensibilidad) {
     general.push({
       level: 'info',
       code: 'sin-fs',
@@ -504,289 +504,289 @@ export function analyzeDay(day: DayRecord, s: Settings, foods: Food[], fit: Mode
   result.ready = true;
 
   // Anclas: cada comida de rápida con glucemia y hora previas
-  const rapid = day.meals.filter((m) => m.kind === 'rapida');
+  const rapid = day.meals.filter((comida) => comida.kind === 'rapida');
   const anchors = rapid
-    .map((m) => ({ m, t0: toMin(m.before.time), g0: m.before.value }))
-    .filter((a): a is { m: Meal; t0: number; g0: number } => a.t0 !== null && a.g0 !== null && a.g0 !== undefined)
-    .sort((a, b) => a.t0 - b.t0);
+    .map((comida) => ({ m: comida, t0: horaAMinutos(comida.before.time), g0: comida.before.value }))
+    .filter((ancla): ancla is { m: Meal; t0: number; g0: number } => ancla.t0 !== null && ancla.g0 !== null && ancla.g0 !== undefined)
+    .sort((primero, segundo) => primero.t0 - segundo.t0);
 
-  const startedMeals = rapid.filter((m) => m.before.value !== null || (m.before.units ?? 0) > 0 || m.items.length > 0);
-  for (const m of startedMeals) {
-    if (!anchors.some((a) => a.m.injectionId === m.injectionId) && (m.before.units ?? 0) > 0) {
-      general.push({ level: 'info', code: 'sin-ancla', text: `${m.name}: sin glucemia y hora previas no se puede calcular la previsión.` });
+  const startedMeals = rapid.filter((comida) => comida.before.value !== null || (comida.before.units ?? 0) > 0 || comida.items.length > 0);
+  for (const comida of startedMeals) {
+    if (!anchors.some((ancla) => ancla.m.injectionId === comida.injectionId) && (comida.before.units ?? 0) > 0) {
+      general.push({ level: 'info', code: 'sin-ancla', text: `${comida.name}: sin glucemia y hora previas no se puede calcular la previsión.` });
     }
   }
-  for (const i of events.issues) general.push({ level: 'info', code: 'dato', text: i.text });
+  for (const aviso of events.issues) general.push({ level: 'info', code: 'dato', text: aviso.text });
 
-  for (let k = 0; k < anchors.length; k++) {
-    const { m, t0, g0 } = anchors[k];
-    const nextT = k + 1 < anchors.length ? anchors[k + 1].t0 : Infinity;
-    const horizon = Math.min(t0 + model.diaMin, nextT);
-    const recs: Recommendation[] = [];
-    const ep: Episode = {
-      mealId: m.injectionId,
-      name: m.name,
-      t0,
-      g0,
-      arrow: m.before.arrow,
+  for (let indiceAncla = 0; indiceAncla < anchors.length; indiceAncla++) {
+    const { m: comida, t0: minutoAncla, g0: glucosaAncla } = anchors[indiceAncla];
+    const minutoSiguienteAncla = indiceAncla + 1 < anchors.length ? anchors[indiceAncla + 1].t0 : Infinity;
+    const horizon = Math.min(minutoAncla + model.diaMin, minutoSiguienteAncla);
+    const recomendaciones: Recommendation[] = [];
+    const episodio: Episode = {
+      mealId: comida.injectionId,
+      name: comida.name,
+      t0: minutoAncla,
+      g0: glucosaAncla,
+      arrow: comida.before.arrow,
       points: [],
       nadir: null,
       peak: null,
       endG: null,
-      iobStart: iobAt(events, t0, s, t0 - 1),
+      iobStart: insulinaActivaEn(events, minutoAncla, ajustes, minutoAncla - 1),
       deviations: [],
       meanDev: null,
       confidence: 'alta',
-      recs,
+      recs: recomendaciones,
     };
 
     // los hidratos de esta comida cuentan aunque se empiecen a tomar antes de inyectar (inyección tardía o «pre-bolus» negativo)
-    const myCarbs = events.carbs.filter((c) => c.mealId === m.injectionId || (c.t >= t0 - 1 && c.t < horizon));
-    const myIns = events.insulin.filter((i) => i.t >= t0 - 1 && i.t < horizon);
+    const hidratosDelEpisodio = events.carbs.filter((eventoHidratos) => eventoHidratos.mealId === comida.injectionId || (eventoHidratos.t >= minutoAncla - 1 && eventoHidratos.t < horizon));
+    const insulinaDelEpisodio = events.insulin.filter((eventoInsulina) => eventoInsulina.t >= minutoAncla - 1 && eventoInsulina.t < horizon);
 
     // --- Precondiciones: cuándo NO se predice ---
-    const cls = classify(g0, m.before.arrow);
-    if (g0 < 70) {
-      recs.push({ level: 'alerta', code: 'hipo-inicial', text: `Glucemia inicial ${g0} mg/dL (hipoglucemia): no se calcula previsión. Sigue el protocolo de hipoglucemia de vuestro equipo médico.` });
-      ep.confidence = 'baja';
-      result.episodes.push(ep);
+    const clasificacion = classify(glucosaAncla, comida.before.arrow);
+    if (glucosaAncla < 70) {
+      recomendaciones.push({ level: 'alerta', code: 'hipo-inicial', text: `Glucemia inicial ${glucosaAncla} mg/dL (hipoglucemia): no se calcula previsión. Sigue el protocolo de hipoglucemia de vuestro equipo médico.` });
+      episodio.confidence = 'baja';
+      result.episodes.push(episodio);
       continue;
     }
-    if (!myCarbs.length && !myIns.length && ep.iobStart < 0.25) {
+    if (!hidratosDelEpisodio.length && !insulinaDelEpisodio.length && episodio.iobStart < 0.25) {
       // Sin comida, sin insulina y sin insulina previa activa: nada que predecir
-      result.episodes.push(ep);
+      result.episodes.push(episodio);
       continue;
     }
 
     // --- Datos incoherentes: no se predice ---
-    const carbG = myCarbs.reduce((a, c) => a + c.grams, 0);
-    if (carbG > 0 && !myIns.length && m.before.units == null) {
-      recs.push({
+    const gramosHidratos = hidratosDelEpisodio.reduce((acumulado, eventoHidratos) => acumulado + eventoHidratos.grams, 0);
+    if (gramosHidratos > 0 && !insulinaDelEpisodio.length && comida.before.units == null) {
+      recomendaciones.push({
         level: 'atencion',
         code: 'sin-dosis',
-        text: `${m.name}: hay hidratos anotados (≈ ${Math.round(carbG)} g) pero no hay dosis de insulina. Anota las unidades (y la hora) para ver la previsión; sin ellas saldría una subida que no es real. Si de verdad no se ha puesto insulina, anota 0 U.`,
+        text: `${comida.name}: hay hidratos anotados (≈ ${Math.round(gramosHidratos)} g) pero no hay dosis de insulina. Anota las unidades (y la hora) para ver la previsión; sin ellas saldría una subida que no es real. Si de verdad no se ha puesto insulina, anota 0 U.`,
       });
-      ep.confidence = 'baja';
-      result.episodes.push(ep);
+      episodio.confidence = 'baja';
+      result.episodes.push(episodio);
       continue;
     }
 
     // --- Curva ---
     // ajuste aprendido: el de la franja del día si lo hay, y si no el general
-    const slotFit = fitOk ? fit?.slots?.[slotOf(t0)] : undefined;
-    const sel = slotFit?.active ? slotFit : fitOk && fit?.active ? fit : null;
-    const fa = sel ? sel.a : 1;
-    const fb = sel ? sel.b : 1;
-    const useFit = !!sel;
+    const ajusteFranja = fitOk ? fit?.slots?.[slotOf(minutoAncla)] : undefined;
+    const ajusteElegido = ajusteFranja?.active ? ajusteFranja : fitOk && fit?.active ? fit : null;
+    const multiplicadorHidratos = ajusteElegido ? ajusteElegido.a : 1;
+    const multiplicadorInsulina = ajusteElegido ? ajusteElegido.b : 1;
+    const usaAjuste = !!ajusteElegido;
     // 1) Previsión «pura» desde el ancla (es la que se compara con lo medido para evaluar el modelo)
-    const e0 = effect(events, t0, isf, gPerUnit, model, horizon, fa, fb);
-    const rate = m.before.arrow ? ARROW_RATE[m.before.arrow] : 0;
-    const step = 5;
-    const forecast: CurvePoint[] = [];
-    for (let t = t0; t <= horizon + 0.01; t += step) {
-      const mom = rate * MOMENTUM_TAU_MIN * (1 - Math.exp(-(t - t0) / MOMENTUM_TAU_MIN));
-      const g = g0 + (effect(events, t, isf, gPerUnit, model, horizon, fa, fb) - e0) + mom;
-      forecast.push({ t, g: Math.max(0, Math.round(g * 10) / 10) });
+    const efectoInicial = effect(events, minutoAncla, factorSensibilidad, gramosPorUnidad, model, horizon, multiplicadorHidratos, multiplicadorInsulina);
+    const pendiente = comida.before.arrow ? ARROW_RATE[comida.before.arrow] : 0;
+    const paso = 5;
+    const prevision: CurvePoint[] = [];
+    for (let minuto = minutoAncla; minuto <= horizon + 0.01; minuto += paso) {
+      const inercia = pendiente * MOMENTUM_TAU_MIN * (1 - Math.exp(-(minuto - minutoAncla) / MOMENTUM_TAU_MIN));
+      const glucosaPrevista = glucosaAncla + (effect(events, minuto, factorSensibilidad, gramosPorUnidad, model, horizon, multiplicadorHidratos, multiplicadorInsulina) - efectoInicial) + inercia;
+      prevision.push({ t: minuto, g: Math.max(0, Math.round(glucosaPrevista * 10) / 10) });
     }
-    ep.ctx = {
-      g0,
-      rate,
-      hour: t0 / 60,
-      carbG,
-      units: myIns.reduce((acc, i) => acc + i.units, 0),
-      iob: ep.iobStart,
-      fat: myCarbs.some((c) => c.durationMin > model.carbMin),
+    episodio.ctx = {
+      g0: glucosaAncla,
+      rate: pendiente,
+      hour: minutoAncla / 60,
+      carbG: gramosHidratos,
+      units: insulinaDelEpisodio.reduce((acumulado, eventoInsulina) => acumulado + eventoInsulina.units, 0),
+      iob: episodio.iobStart,
+      fat: hidratosDelEpisodio.some((eventoHidratos) => eventoHidratos.durationMin > model.carbMin),
     };
     // corrección aprendida (opcional, solo si el usuario la ha activado y ha superado su validación)
     if (residual) {
-      const hs = forecast.map((x) => x.t - t0);
-      const corr = residual(ep.ctx, hs, forecast.map((x) => x.g - g0));
-      for (let i = 0; i < forecast.length; i++) forecast[i].g = Math.max(0, Math.round((forecast[i].g + (corr[i] || 0)) * 10) / 10);
+      const minutosDesdeInicio = prevision.map((punto) => punto.t - minutoAncla);
+      const correccionAprendida = residual(episodio.ctx, minutosDesdeInicio, prevision.map((punto) => punto.g - glucosaAncla));
+      for (let indice = 0; indice < prevision.length; indice++) prevision[indice].g = Math.max(0, Math.round((prevision[indice].g + (correccionAprendida[indice] || 0)) * 10) / 10);
     }
-    const at = (t: number): number => predictedAt({ points: forecast } as Episode, t) ?? forecast[forecast.length - 1].g;
+    const at = (minuto: number): number => predictedAt({ points: prevision } as Episode, minuto) ?? prevision[prevision.length - 1].g;
 
     // 2) Filtro de Kalman: con las lecturas posteriores al ancla (serie del sensor y mediciones anotadas) se estima cuánto se aparta la
     //    realidad de la previsión y cómo evoluciona esa diferencia; la parte futura de la curva se corrige con ello (ver kalman.ts).
-    const known: Array<{ t: number; g: number; r: number }> = [
-      ...sensorPts.filter((x) => x.t > t0 && x.t <= horizon).map((x) => ({ t: x.t, g: x.g, r: KALMAN.rSensor })),
-      ...measured.filter((x) => x.t > t0 && x.t <= horizon).map((x) => ({ t: x.t, g: x.g, r: KALMAN.rManual })),
-    ].sort((x, y) => x.t - y.t);
-    const last = known.length ? known[known.length - 1] : null;
-    let pts: CurvePoint[] = forecast;
-    if (last && last.t < horizon - 10) {
-      let st = kInit(t0);
-      for (const o of known) {
-        st = kPredict(st, o.t);
-        st = kUpdate(st, o.g - at(o.t), o.r);
+    const lecturasConocidas: Array<{ t: number; g: number; r: number }> = [
+      ...puntosSensor.filter((punto) => punto.t > minutoAncla && punto.t <= horizon).map((punto) => ({ t: punto.t, g: punto.g, r: KALMAN.rSensor })),
+      ...measured.filter((punto) => punto.t > minutoAncla && punto.t <= horizon).map((punto) => ({ t: punto.t, g: punto.g, r: KALMAN.rManual })),
+    ].sort((primero, segundo) => primero.t - segundo.t);
+    const ultimaLectura = lecturasConocidas.length ? lecturasConocidas[lecturasConocidas.length - 1] : null;
+    let puntos: CurvePoint[] = prevision;
+    if (ultimaLectura && ultimaLectura.t < horizon - 10) {
+      let estadoKalman = iniciarKalman(minutoAncla);
+      for (const lectura of lecturasConocidas) {
+        estadoKalman = predecirKalman(estadoKalman, lectura.t);
+        estadoKalman = corregirKalman(estadoKalman, lectura.g - at(lectura.t), lectura.r);
       }
-      const est = at(last.t) + st.e;
-      pts = forecast.filter((x) => x.t < last.t);
-      pts.push({ t: last.t, g: Math.max(0, Math.round(est * 10) / 10) });
-      let tt = t0 + Math.floor((last.t - t0) / step + 1) * step;
-      for (; tt <= horizon + 0.01; tt += step) {
-        const sp = kPredict(st, tt);
-        pts.push({ t: tt, g: Math.max(0, Math.round((at(tt) + sp.e) * 10) / 10) });
+      const estimacion = at(ultimaLectura.t) + estadoKalman.e;
+      puntos = prevision.filter((punto) => punto.t < ultimaLectura.t);
+      puntos.push({ t: ultimaLectura.t, g: Math.max(0, Math.round(estimacion * 10) / 10) });
+      let minutoPaso = minutoAncla + Math.floor((ultimaLectura.t - minutoAncla) / paso + 1) * paso;
+      for (; minutoPaso <= horizon + 0.01; minutoPaso += paso) {
+        const estadoPrevisto = predecirKalman(estadoKalman, minutoPaso);
+        puntos.push({ t: minutoPaso, g: Math.max(0, Math.round((at(minutoPaso) + estadoPrevisto.e) * 10) / 10) });
       }
-      ep.nowT = last.t;
-      ep.nowG = last.g;
-      ep.nowEst = Math.round(est);
-      void kSd;
+      episodio.nowT = ultimaLectura.t;
+      episodio.nowG = ultimaLectura.g;
+      episodio.nowEst = Math.round(estimacion);
+      void desviacionKalman;
     }
-    const implausible = (g: number) => g > PRED_MAX_PLAUSIBLE || g < PRED_MIN_PLAUSIBLE;
-    const fromT = ep.nowT ?? t0;
+    const implausible = (glucosa: number) => glucosa > PRED_MAX_PLAUSIBLE || glucosa < PRED_MIN_PLAUSIBLE;
+    const minutoDesde = episodio.nowT ?? minutoAncla;
     // la parte anterior a la última lectura ya no es una previsión: si era absurda, simplemente no se dibuja
-    if (ep.nowT !== undefined && pts.some((x) => x.t < fromT && implausible(x.g))) pts = pts.filter((x) => x.t >= fromT);
-    ep.points = pts;
-    const future = pts.filter((x) => x.t >= fromT);
-    ep.nadir = future.reduce((a, b) => (b.g < a.g ? b : a));
-    ep.peak = future.reduce((a, b) => (b.g > a.g ? b : a));
-    ep.endG = pts[pts.length - 1]?.g ?? null;
+    if (episodio.nowT !== undefined && puntos.some((punto) => punto.t < minutoDesde && implausible(punto.g))) puntos = puntos.filter((punto) => punto.t >= minutoDesde);
+    episodio.points = puntos;
+    const future = puntos.filter((punto) => punto.t >= minutoDesde);
+    episodio.nadir = future.reduce((acumulado, elemento) => (elemento.g < acumulado.g ? elemento : acumulado));
+    episodio.peak = future.reduce((acumulado, elemento) => (elemento.g > acumulado.g ? elemento : acumulado));
+    episodio.endG = puntos[puntos.length - 1]?.g ?? null;
 
-    if (ep.peak.g > PRED_MAX_PLAUSIBLE || ep.nadir.g < PRED_MIN_PLAUSIBLE) {
+    if (episodio.peak.g > PRED_MAX_PLAUSIBLE || episodio.nadir.g < PRED_MIN_PLAUSIBLE) {
       // Imposible con insulina pautada: se descarta la curva y se explica qué revisar, en vez de enseñar un valor alarmante e irreal.
-      const high = ep.peak.g > PRED_MAX_PLAUSIBLE;
-      ep.rawPeak = Math.round(ep.peak.g);
-      ep.rawNadir = Math.round(ep.nadir.g);
-      ep.points = [];
-      ep.nadir = null;
-      ep.peak = null;
-      ep.endG = null;
-      ep.confidence = 'baja';
-      recs.push({
+      const high = episodio.peak.g > PRED_MAX_PLAUSIBLE;
+      episodio.rawPeak = Math.round(episodio.peak.g);
+      episodio.rawNadir = Math.round(episodio.nadir.g);
+      episodio.points = [];
+      episodio.nadir = null;
+      episodio.peak = null;
+      episodio.endG = null;
+      episodio.confidence = 'baja';
+      recomendaciones.push({
         level: 'atencion',
         code: 'prevision-imposible',
         text: high
-          ? `${m.name}: con los datos anotados la previsión pasaría de ${PRED_MAX_PLAUSIBLE} mg/dL (≈ ${ep.rawPeak}), algo que no es creíble con la insulina puesta con regularidad, así que no se dibuja. ` +
+          ? `${comida.name}: con los datos anotados la previsión pasaría de ${PRED_MAX_PLAUSIBLE} mg/dL (≈ ${episodio.rawPeak}), algo que no es creíble con la insulina puesta con regularidad, así que no se dibuja. ` +
             `Casi seguro hay un dato por revisar: raciones de más (¿alguna de un alimento sin hidratos?), una dosis sin anotar o con la hora equivocada, o un factor de sensibilidad o una relación raciones/unidades en Ajustes que no corresponde. ` +
             `Esto no es un aviso médico: si dudas de la glucemia real, mide.`
-          : `${m.name}: con los datos anotados el modelo bajaría de ${PRED_MIN_PLAUSIBLE} mg/dL (≈ ${ep.rawNadir}), algo que no coincide con lo que se ha medido, así que no se dibuja ni se avisa con esa cifra. ` +
+          : `${comida.name}: con los datos anotados el modelo bajaría de ${PRED_MIN_PLAUSIBLE} mg/dL (≈ ${episodio.rawNadir}), algo que no coincide con lo que se ha medido, así que no se dibuja ni se avisa con esa cifra. ` +
             `Lo más probable es que el factor de sensibilidad (sale de la insulina diaria total) o la relación raciones/unidades de Ajustes no encajen con cómo responde el niño, o que falte anotar algún hidrato. ` +
             `Esto no es un aviso médico: manda la glucemia real, y si la tendencia del monitor es descendente, mide.`,
       });
-      result.episodes.push(ep);
+      result.episodes.push(episodio);
       continue;
     }
 
     // --- Desviaciones frente a lo medido en este episodio (siempre contra la previsión «pura», no la rehecha) ---
-    const pure = { points: forecast } as Episode;
-    for (const p of measured) {
-      if (p.t <= t0 || p.t > horizon) continue;
-      const pred = predictedAt(pure, p.t);
-      if (pred === null) continue;
-      ep.deviations.push({ t: p.t, measured: p.g, predicted: pred, dev: p.g - pred, label: p.label });
+    const pure = { points: prevision } as Episode;
+    for (const puntoMedido of measured) {
+      if (puntoMedido.t <= minutoAncla || puntoMedido.t > horizon) continue;
+      const prevista = predictedAt(pure, puntoMedido.t);
+      if (prevista === null) continue;
+      episodio.deviations.push({ t: puntoMedido.t, measured: puntoMedido.g, predicted: prevista, dev: puntoMedido.g - prevista, label: puntoMedido.label });
     }
-    if (ep.deviations.length) ep.meanDev = ep.deviations.reduce((a, d) => a + d.dev, 0) / ep.deviations.length;
+    if (episodio.deviations.length) episodio.meanDev = episodio.deviations.reduce((acumulado, desviacion) => acumulado + desviacion.dev, 0) / episodio.deviations.length;
 
     // --- Fiabilidad ---
-    const mealIssues = events.issues.filter((i) => i.mealId === m.injectionId);
-    const exercise = exerciseNear(day, t0, horizon);
-    let penalty = mealIssues.length + (exercise ? 1 : 0) + (ep.iobStart > 2 ? 1 : 0);
-    if (m.items.length === 0 && (m.before.units ?? 0) > 0) penalty += 1;
-    ep.confidence = penalty === 0 ? 'alta' : penalty === 1 ? 'media' : 'baja';
+    const mealIssues = events.issues.filter((aviso) => aviso.mealId === comida.injectionId);
+    const exercise = exerciseNear(day, minutoAncla, horizon);
+    let penalizacion = mealIssues.length + (exercise ? 1 : 0) + (episodio.iobStart > 2 ? 1 : 0);
+    if (comida.items.length === 0 && (comida.before.units ?? 0) > 0) penalizacion += 1;
+    episodio.confidence = penalizacion === 0 ? 'alta' : penalizacion === 1 ? 'media' : 'baja';
 
     /* ---------------- Subalgoritmo de recomendaciones ---------------- */
 
     // R1 · riesgo de hipoglucemia prevista (solo del futuro: lo ya medido no es una previsión)
-    const since = ep.nowT !== undefined ? ` (previsión corregida con las lecturas hasta las ${fmtTime(ep.nowT)}; última lectura ${Math.round(ep.nowG as number)} mg/dL)` : '';
-    if (ep.nowG !== undefined && ep.nowG < 70) {
-      recs.push({ level: 'alerta', code: 'hipo-actual', text: `La última lectura (${fmtTime(ep.nowT as number)}) fue ${Math.round(ep.nowG)} mg/dL: sigue el protocolo de hipoglucemia de vuestro equipo médico.` });
+    const textoLecturas = episodio.nowT !== undefined ? ` (previsión corregida con las lecturas hasta las ${formatearHora(episodio.nowT)}; última lectura ${Math.round(episodio.nowG as number)} mg/dL)` : '';
+    if (episodio.nowG !== undefined && episodio.nowG < 70) {
+      recomendaciones.push({ level: 'alerta', code: 'hipo-actual', text: `La última lectura (${formatearHora(episodio.nowT as number)}) fue ${Math.round(episodio.nowG)} mg/dL: sigue el protocolo de hipoglucemia de vuestro equipo médico.` });
     }
-    const futureNadir = ep.nadir && ep.nadir.t > fromT + 4 ? ep.nadir : null;
-    if (futureNadir && futureNadir.g < 70 && !(ep.nowG !== undefined && ep.nowG < 70)) {
+    const minimaFutura = episodio.nadir && episodio.nadir.t > minutoDesde + 4 ? episodio.nadir : null;
+    if (minimaFutura && minimaFutura.g < 70 && !(episodio.nowG !== undefined && episodio.nowG < 70)) {
       // sin lecturas posteriores ni ajuste con las curvas reales, la cifra sale solo de las reglas generales de Ajustes: se avisa, pero con menos alarma
-      const grounded = useFit || ep.nowT !== undefined;
-      recs.push({
-        level: grounded ? 'alerta' : 'atencion',
+      const contrastada = usaAjuste || episodio.nowT !== undefined;
+      recomendaciones.push({
+        level: contrastada ? 'alerta' : 'atencion',
         code: 'hipo-prevista',
         text:
-          `Se prevé bajar a ≈${Math.round(futureNadir.g)} mg/dL hacia las ${fmtTime(futureNadir.t)}${since}. Valora medir antes de esa hora y tener a mano hidratos de acción rápida, según vuestro protocolo.` +
-          (grounded ? '' : ' Ojo: esta cifra sale solo de los factores de Ajustes, sin contrastar con las curvas reales del sensor de este niño; puede estar exagerada.'),
+          `Se prevé bajar a ≈${Math.round(minimaFutura.g)} mg/dL hacia las ${formatearHora(minimaFutura.t)}${textoLecturas}. Valora medir antes de esa hora y tener a mano hidratos de acción rápida, según vuestro protocolo.` +
+          (contrastada ? '' : ' Ojo: esta cifra sale solo de los factores de Ajustes, sin contrastar con las curvas reales del sensor de este niño; puede estar exagerada.'),
       });
-    } else if (futureNadir && futureNadir.g < 90 && futureNadir.t > fromT + 20) {
-      recs.push({
+    } else if (minimaFutura && minimaFutura.g < 90 && minimaFutura.t > minutoDesde + 20) {
+      recomendaciones.push({
         level: 'atencion',
         code: 'bajada-prevista',
-        text: `La previsión baja hasta ≈${Math.round(futureNadir.g)} mg/dL hacia las ${fmtTime(futureNadir.t)}${since}: conviene vigilar la tendencia en ese tramo.`,
+        text: `La previsión baja hasta ≈${Math.round(minimaFutura.g)} mg/dL hacia las ${formatearHora(minimaFutura.t)}${textoLecturas}: conviene vigilar la tendencia en ese tramo.`,
       });
     }
 
     // R2 · pico alto previsto
-    if (ep.peak && ep.peak.g > 350) {
-      recs.push({
+    if (episodio.peak && episodio.peak.g > 350) {
+      recomendaciones.push({
         level: 'alerta',
         code: 'pico-muy-alto',
-        text: `Pico previsto ≈${Math.round(ep.peak.g)} mg/dL hacia las ${fmtTime(ep.peak.t)}. Si la glucemia se mantiene muy alta, sigue la pauta del equipo médico (p. ej. cuándo comprobar cetonas).`,
+        text: `Pico previsto ≈${Math.round(episodio.peak.g)} mg/dL hacia las ${formatearHora(episodio.peak.t)}. Si la glucemia se mantiene muy alta, sigue la pauta del equipo médico (p. ej. cuándo comprobar cetonas).`,
       });
-    } else if (ep.peak && ep.peak.g > 250) {
-      recs.push({
+    } else if (episodio.peak && episodio.peak.g > 250) {
+      recomendaciones.push({
         level: 'atencion',
         code: 'pico-alto',
-        text: `Pico previsto ≈${Math.round(ep.peak.g)} mg/dL hacia las ${fmtTime(ep.peak.t)}. Si se repite en varios días, comentad con el equipo médico el momento del bolo (antes de comer) o la ratio.`,
+        text: `Pico previsto ≈${Math.round(episodio.peak.g)} mg/dL hacia las ${formatearHora(episodio.peak.t)}. Si se repite en varios días, comentad con el equipo médico el momento del bolo (antes de comer) o la ratio.`,
       });
     }
 
     // R3 · final del episodio alto (dosis corta / hidratos infraestimados)
-    if (ep.endG !== null && ep.endG > 180 && horizon - t0 >= model.diaMin - 1) {
-      recs.push({
+    if (episodio.endG !== null && episodio.endG > 180 && horizon - minutoAncla >= model.diaMin - 1) {
+      recomendaciones.push({
         level: 'info',
         code: 'final-alto',
-        text: `Al terminar la acción de la insulina (≈${fmtTime(horizon)}) la previsión queda en ≈${Math.round(ep.endG)} mg/dL: la dosis podría quedarse corta o los hidratos estar infraestimados.`,
+        text: `Al terminar la acción de la insulina (≈${formatearHora(horizon)}) la previsión queda en ≈${Math.round(episodio.endG)} mg/dL: la dosis podría quedarse corta o los hidratos estar infraestimados.`,
       });
     }
 
     // R4 · dosis registrada frente a la calculada por ratio (+ corrección por glucemia alta)
-    const carbEstimate = mealCarbs(m, foods, gPerRation);
-    if (carbEstimate.grams > 0 && (m.before.units ?? 0) > 0) {
-      const byRatio = (carbEstimate.grams / gPerRation) * uPerRation;
-      const corr = g0 > target ? Math.round((g0 - target) / isf) : 0;
-      const expected = byRatio + corr;
-      const given = m.before.units as number;
-      if (Math.abs(given - expected) >= 1 && Math.abs(given - byRatio) >= 1) {
-        const dirTxt = given < expected ? 'inferior' : 'superior';
-        recs.push({
+    const estimacionHidratos = mealCarbs(comida, foods, gramosPorRacion);
+    if (estimacionHidratos.grams > 0 && (comida.before.units ?? 0) > 0) {
+      const dosisPorRatio = (estimacionHidratos.grams / gramosPorRacion) * unidadesPorRacion;
+      const correccionGlucemia = glucosaAncla > target ? Math.round((glucosaAncla - target) / factorSensibilidad) : 0;
+      const expected = dosisPorRatio + correccionGlucemia;
+      const given = comida.before.units as number;
+      if (Math.abs(given - expected) >= 1 && Math.abs(given - dosisPorRatio) >= 1) {
+        const sentido = given < expected ? 'inferior' : 'superior';
+        recomendaciones.push({
           level: 'info',
           code: 'dosis-distinta',
-          text: `Dosis registrada ${fmt(given)} U, ${dirTxt} a la que salen los datos (${fmt(byRatio)} U por la ratio${corr ? ` + ${corr} U de corrección` : ''} ≈ ${fmt(expected)} U). Puede ser intencionado; si no, revisa las cantidades.`,
+          text: `Dosis registrada ${formatearCantidad(given)} U, ${sentido} a la que salen los datos (${formatearCantidad(dosisPorRatio)} U por la ratio${correccionGlucemia ? ` + ${correccionGlucemia} U de corrección` : ''} ≈ ${formatearCantidad(expected)} U). Puede ser intencionado; si no, revisa las cantidades.`,
         });
       }
     }
 
     // R4b · raciones anotadas frente a las previstas para esta comida (Ajustes)
-    const planned = planCarbs(s.injections.find((i) => i.id === m.injectionId)?.plan);
-    if (planned > 0 && carbEstimate.matched > 0) {
-      const diff = carbEstimate.rations - planned;
+    const planned = planCarbs(ajustes.injections.find((inyeccion) => inyeccion.id === comida.injectionId)?.plan);
+    if (planned > 0 && estimacionHidratos.matched > 0) {
+      const diff = estimacionHidratos.rations - planned;
       if (Math.abs(diff) >= 1) {
-        const units = Math.abs(diff) * uPerRation;
-        const effect = isf > 0 ? ` (≈ ${Math.round(units * isf)} mg/dL)` : '';
-        recs.push({
+        const units = Math.abs(diff) * unidadesPorRacion;
+        const efectoTexto = factorSensibilidad > 0 ? ` (≈ ${Math.round(units * factorSensibilidad)} mg/dL)` : '';
+        recomendaciones.push({
           level: 'info',
           code: 'raciones-previstas',
-          text: `Raciones de hidratos anotadas: ${fmt(carbEstimate.rations)}, ${fmt(Math.abs(diff))} ${diff < 0 ? 'menos' : 'más'} que las previstas (${fmt(planned)}; las verduras no cuentan). Esa diferencia equivale a ≈ ${fmt(units)} U${effect}: si la glucemia se desvió, puede explicarlo.`,
+          text: `Raciones de hidratos anotadas: ${formatearCantidad(estimacionHidratos.rations)}, ${formatearCantidad(Math.abs(diff))} ${diff < 0 ? 'menos' : 'más'} que las previstas (${formatearCantidad(planned)}; las verduras no cuentan). Esa diferencia equivale a ≈ ${formatearCantidad(units)} U${efectoTexto}: si la glucemia se desvió, puede explicarlo.`,
         });
       }
     }
 
     // R5 · insulina activa de comidas anteriores
-    if (ep.iobStart >= 1) {
-      recs.push({
-        level: ep.iobStart > 2 && g0 < 120 ? 'atencion' : 'info',
+    if (episodio.iobStart >= 1) {
+      recomendaciones.push({
+        level: episodio.iobStart > 2 && glucosaAncla < 120 ? 'atencion' : 'info',
         code: 'iob-previa',
-        text: `Al empezar quedaban ≈${fmt(ep.iobStart)} U de rápida activa de dosis anteriores (ya incluidas en la previsión).`,
+        text: `Al empezar quedaban ≈${formatearCantidad(episodio.iobStart)} U de rápida activa de dosis anteriores (ya incluidas en la previsión).`,
       });
     }
 
     // R6 · tendencia a la baja en el momento de inyectar
-    if (m.before.arrow && (m.before.arrow === 'down' || m.before.arrow === 'downRight') && g0 <= 110 && (m.before.units ?? 0) > 0) {
-      recs.push({
+    if (comida.before.arrow && (comida.before.arrow === 'down' || comida.before.arrow === 'downRight') && glucosaAncla <= 110 && (comida.before.units ?? 0) > 0) {
+      recomendaciones.push({
         level: 'atencion',
         code: 'flecha-abajo',
-        text: `Se inyectó con glucemia ${g0} y tendencia a la baja: vigila las siguientes lecturas.`,
+        text: `Se inyectó con glucemia ${glucosaAncla} y tendencia a la baja: vigila las siguientes lecturas.`,
       });
     }
 
     // R7 · ejercicio cerca (el modelo no lo incluye)
     if (exercise) {
-      recs.push({
+      recomendaciones.push({
         level: 'atencion',
         code: 'ejercicio',
         text: `Hubo o hay ${exercise.toLowerCase()} cerca de esta comida: el ejercicio suele aumentar el riesgo de bajadas (también horas después) y el modelo no lo incluye, por lo que esta previsión es menos fiable.`,
@@ -794,63 +794,63 @@ export function analyzeDay(day: DayRecord, s: Settings, foods: Food[], fit: Mode
     }
 
     // R7b · sin hora de comida: se supone que se empieza a comer al inyectar (espera 0 min)
-    if ((m.before.units ?? 0) > 0 && carbG > 0 && toMin(m.foodTime) === null) {
-      recs.push({
+    if ((comida.before.units ?? 0) > 0 && gramosHidratos > 0 && horaAMinutos(comida.foodTime) === null) {
+      recomendaciones.push({
         level: 'info',
         code: 'sin-hora-comida',
         text:
-          `${m.name}: no consta la hora a la que se empezó a comer, así que la previsión supone que fue justo al inyectar (espera de 0 min). ` +
+          `${comida.name}: no consta la hora a la que se empezó a comer, así que la previsión supone que fue justo al inyectar (espera de 0 min). ` +
           `Si esperasteis antes de comer, anótala en «Hora a la que va a comer»: la curva cambia (el pico suele salir más bajo y la bajada antes).`,
       });
     }
 
     // R8 · calidad de datos
-    for (const i of mealIssues) recs.push({ level: 'info', code: 'dato', text: i.text });
-    if (cls?.cls === 'hiper' || g0 > 350) {
-      recs.push({ level: 'alerta', code: 'hiper-inicial', text: `Glucemia inicial ${g0} mg/dL (hiperglucemia). Sigue la pauta del equipo médico (p. ej. cetonas, corrección).` });
+    for (const aviso of mealIssues) recomendaciones.push({ level: 'info', code: 'dato', text: aviso.text });
+    if (clasificacion?.cls === 'hiper' || glucosaAncla > 350) {
+      recomendaciones.push({ level: 'alerta', code: 'hiper-inicial', text: `Glucemia inicial ${glucosaAncla} mg/dL (hiperglucemia). Sigue la pauta del equipo médico (p. ej. cetonas, corrección).` });
     }
 
     // R9 · desviación frente a lo medido
-    if (ep.deviations.length) {
-      const worst = ep.deviations.reduce((a, b) => (Math.abs(b.dev) > Math.abs(a.dev) ? b : a));
+    if (episodio.deviations.length) {
+      const worst = episodio.deviations.reduce((acumulado, elemento) => (Math.abs(elemento.dev) > Math.abs(acumulado.dev) ? elemento : acumulado));
       if (worst.dev >= DEVIATION_ALERT) {
-        recs.push({
+        recomendaciones.push({
           level: 'atencion',
           code: 'desv-alta',
-          text: `A las ${fmtTime(worst.t)} la glucemia fue ${Math.round(worst.measured)}, +${Math.round(worst.dev)} mg/dL sobre lo previsto (${Math.round(worst.predicted)}). Posibles causas: hidratos infraestimados, bolo tardío respecto a la comida, grasas/proteínas que retrasan la absorción, estrés o enfermedad.`,
+          text: `A las ${formatearHora(worst.t)} la glucemia fue ${Math.round(worst.measured)}, +${Math.round(worst.dev)} mg/dL sobre lo previsto (${Math.round(worst.predicted)}). Posibles causas: hidratos infraestimados, bolo tardío respecto a la comida, grasas/proteínas que retrasan la absorción, estrés o enfermedad.`,
         });
       } else if (worst.dev <= -DEVIATION_ALERT) {
-        recs.push({
+        recomendaciones.push({
           level: 'atencion',
           code: 'desv-baja',
-          text: `A las ${fmtTime(worst.t)} la glucemia fue ${Math.round(worst.measured)}, ${Math.round(worst.dev)} mg/dL bajo lo previsto (${Math.round(worst.predicted)}). Posibles causas: dosis algo alta, ejercicio, o no comió todo lo anotado.`,
+          text: `A las ${formatearHora(worst.t)} la glucemia fue ${Math.round(worst.measured)}, ${Math.round(worst.dev)} mg/dL bajo lo previsto (${Math.round(worst.predicted)}). Posibles causas: dosis algo alta, ejercicio, o no comió todo lo anotado.`,
         });
       } else if (Math.abs(worst.dev) <= DEVIATION_TOLERANCE) {
-        recs.push({ level: 'ok', code: 'desv-ok', text: 'La evolución medida coincide con la prevista (dentro de ±25 mg/dL).' });
+        recomendaciones.push({ level: 'ok', code: 'desv-ok', text: 'La evolución medida coincide con la prevista (dentro de ±25 mg/dL).' });
       }
     }
 
-    result.episodes.push(ep);
+    result.episodes.push(episodio);
   }
 
   return result;
 }
 
-export function predictedAt(ep: Episode, t: number): number | null {
-  const pts = ep.points;
-  if (pts.length < 2 || t < pts[0].t || t > pts[pts.length - 1].t) return null;
-  for (let i = 1; i < pts.length; i++) {
-    if (t <= pts[i].t) {
-      const a = pts[i - 1];
-      const b = pts[i];
-      const f = (t - a.t) / (b.t - a.t || 1);
-      return a.g + (b.g - a.g) * f;
+export function predictedAt(episodio: Episode, minuto: number): number | null {
+  const puntos = episodio.points;
+  if (puntos.length < 2 || minuto < puntos[0].t || minuto > puntos[puntos.length - 1].t) return null;
+  for (let indice = 1; indice < puntos.length; indice++) {
+    if (minuto <= puntos[indice].t) {
+      const anterior = puntos[indice - 1];
+      const siguiente = puntos[indice];
+      const fraccion = (minuto - anterior.t) / (siguiente.t - anterior.t || 1);
+      return anterior.g + (siguiente.g - anterior.g) * fraccion;
     }
   }
   return null;
 }
 
-const fmt = (n: number): string => n.toLocaleString('es-ES', { maximumFractionDigits: 1 });
+const formatearCantidad = (cantidad: number): string => cantidad.toLocaleString('es-ES', { maximumFractionDigits: 1 });
 
 /* ------------------------------------------------------------------ */
 /* Patrones en varios días                                              */
@@ -861,60 +861,60 @@ export interface PatternFinding {
   text: string;
 }
 
-export function analyzePatterns(days: DayRecord[], s: Settings, foods: Food[]): { findings: PatternFinding[]; daysUsed: number } {
+export function analyzePatterns(days: DayRecord[], ajustes: Settings, foods: Food[]): { findings: PatternFinding[]; daysUsed: number } {
   const findings: PatternFinding[] = [];
-  const byMeal = new Map<string, { name: string; early: number[]; late: number[]; hypos: number }>();
+  const porComida = new Map<string, { name: string; early: number[]; late: number[]; hypos: number }>();
   let used = 0;
 
   for (const day of days) {
-    const an = analyzeDay(day, s, foods);
-    if (!an.ready) continue;
+    const analisis = analyzeDay(day, ajustes, foods);
+    if (!analisis.ready) continue;
     let counted = false;
-    for (const ep of an.episodes) {
-      if (!ep.deviations.length) continue;
+    for (const episodio of analisis.episodes) {
+      if (!episodio.deviations.length) continue;
       counted = true;
-      const rec = byMeal.get(ep.mealId) ?? { name: ep.name, early: [], late: [], hypos: 0 };
-      for (const d of ep.deviations) {
-        const dt = d.t - ep.t0;
-        if (dt >= 60 && dt <= 180) rec.early.push(d.dev);
-        else if (dt > 180) rec.late.push(d.dev);
+      const registro = porComida.get(episodio.mealId) ?? { name: episodio.name, early: [], late: [], hypos: 0 };
+      for (const desviacion of episodio.deviations) {
+        const minutosDesdeInicio = desviacion.t - episodio.t0;
+        if (minutosDesdeInicio >= 60 && minutosDesdeInicio <= 180) registro.early.push(desviacion.dev);
+        else if (minutosDesdeInicio > 180) registro.late.push(desviacion.dev);
       }
-      byMeal.set(ep.mealId, rec);
+      porComida.set(episodio.mealId, registro);
     }
     // hipoglucemias medidas en la ventana de cada comida
-    for (const ep of an.episodes) {
-      const rec = byMeal.get(ep.mealId);
-      if (!rec) continue;
-      const lows = an.measured.filter((p) => p.t > ep.t0 && p.t <= ep.t0 + 300 && p.g < 70).length;
-      rec.hypos += lows > 0 ? 1 : 0;
+    for (const episodio of analisis.episodes) {
+      const registro = porComida.get(episodio.mealId);
+      if (!registro) continue;
+      const lows = analisis.measured.filter((punto) => punto.t > episodio.t0 && punto.t <= episodio.t0 + 300 && punto.g < 70).length;
+      registro.hypos += lows > 0 ? 1 : 0;
     }
     if (counted) used++;
   }
 
-  const median = (a: number[]) => {
-    const v = [...a].sort((x, y) => x - y);
-    const n = v.length;
-    return n === 0 ? 0 : n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
+  const median = (valores: number[]) => {
+    const ordenados = [...valores].sort((primero, segundo) => primero - segundo);
+    const cantidad = ordenados.length;
+    return cantidad === 0 ? 0 : cantidad % 2 ? ordenados[(cantidad - 1) / 2] : (ordenados[cantidad / 2 - 1] + ordenados[cantidad / 2]) / 2;
   };
 
-  for (const [, r] of byMeal) {
-    for (const [label, arr] of [['en las 1–3 h siguientes', r.early], ['pasadas 3 h', r.late]] as const) {
-      if (arr.length < 4) continue;
-      const med = median(arr);
-      if (med >= 30) {
+  for (const [, registro] of porComida) {
+    for (const [label, desviaciones] of [['en las 1–3 h siguientes', registro.early], ['pasadas 3 h', registro.late]] as const) {
+      if (desviaciones.length < 4) continue;
+      const mediana = median(desviaciones);
+      if (mediana >= 30) {
         findings.push({
           level: 'atencion',
-          text: `${r.name}: la glucemia ${label} suele quedar por encima de lo previsto (mediana +${Math.round(med)} mg/dL en ${arr.length} lecturas). Si persiste, comentad con el equipo médico la ratio o el momento del bolo.`,
+          text: `${registro.name}: la glucemia ${label} suele quedar por encima de lo previsto (mediana +${Math.round(mediana)} mg/dL en ${desviaciones.length} lecturas). Si persiste, comentad con el equipo médico la ratio o el momento del bolo.`,
         });
-      } else if (med <= -30) {
+      } else if (mediana <= -30) {
         findings.push({
           level: 'atencion',
-          text: `${r.name}: la glucemia ${label} suele quedar por debajo de lo previsto (mediana ${Math.round(med)} mg/dL en ${arr.length} lecturas). Si persiste, comentadlo con el equipo médico (posible dosis o ratio algo altas).`,
+          text: `${registro.name}: la glucemia ${label} suele quedar por debajo de lo previsto (mediana ${Math.round(mediana)} mg/dL en ${desviaciones.length} lecturas). Si persiste, comentadlo con el equipo médico (posible dosis o ratio algo altas).`,
         });
       }
     }
-    if (r.hypos >= 2) {
-      findings.push({ level: 'alerta', text: `${r.name}: ${r.hypos} días con hipoglucemia en las 5 h siguientes en este periodo. Conviene revisarlo con el equipo médico.` });
+    if (registro.hypos >= 2) {
+      findings.push({ level: 'alerta', text: `${registro.name}: ${registro.hypos} días con hipoglucemia en las 5 h siguientes en este periodo. Conviene revisarlo con el equipo médico.` });
     }
   }
   if (!findings.length) {
@@ -934,17 +934,17 @@ export interface CorrectionResult {
 }
 
 /** (glucemia real − objetivo) / factor de sensibilidad, redondeado a unidades enteras (nunca negativo). */
-export function correctionUnits(current: number, target: number, isf: number): CorrectionResult {
+export function correctionUnits(current: number, target: number, factorSensibilidad: number): CorrectionResult {
   const diff = current - target;
-  const exact = isf > 0 ? diff / isf : 0;
+  const exact = factorSensibilidad > 0 ? diff / factorSensibilidad : 0;
   return { diff, exact, units: Math.max(0, Math.round(exact)) };
 }
 
 /** Constante de la regla del factor de sensibilidad: FS = 1700 ÷ insulina diaria total. */
-export const ISF_RULE = 1700;
+export const REGLA_FACTOR_SENSIBILIDAD = 1700;
 
 /** Factor de sensibilidad (mg/dL que baja 1 U) = 1700 ÷ insulina diaria total (rápida + lenta). */
-export function sensitivityFactor(dailyRapid: number, dailyLenta: number, rule: number = ISF_RULE): { total: number; isf: number } | null {
+export function sensitivityFactor(dailyRapid: number, dailyLenta: number, rule: number = REGLA_FACTOR_SENSIBILIDAD): { total: number; isf: number } | null {
   const total = (dailyRapid || 0) + (dailyLenta || 0);
   if (!(total > 0) || !(rule > 0)) return null;
   return { total, isf: Math.round((rule / total) * 10) / 10 };

@@ -55,20 +55,20 @@ import { MAX_DOC_BYTES, draftHandoff } from './docs-list';
           <div class="prose" [innerHTML]="previewHtml()"></div>
         </section>
       }
-    } @else if (doc(); as d) {
+    } @else if (doc(); as documento) {
       <section class="card">
         <div class="row between">
-          <h2>{{ d.title }}</h2>
+          <h2>{{ documento.title }}</h2>
         </div>
-        <p class="muted small">/docs/{{ d.slug }} · actualizado {{ when(d.updatedAt) }}{{ d.updatedBy ? ' por ' + d.updatedBy : '' }}</p>
+        <p class="muted small">/docs/{{ documento.slug }} · actualizado {{ when(documento.updatedAt) }}{{ documento.updatedBy ? ' por ' + documento.updatedBy : '' }}</p>
         <div class="actions">
           <button type="button" class="btn small" (click)="edit()">Editar</button>
           <button type="button" class="btn small ghost" (click)="copyLink()">Copiar enlace</button>
           <button type="button" class="btn small ghost" (click)="download()">Descargar .md</button>
           <button type="button" class="btn small danger" (click)="remove()">Eliminar</button>
         </div>
-        @if (msg()) {
-          <p class="notice ok" role="status">{{ msg() }}</p>
+        @if (mensaje()) {
+          <p class="notice ok" role="status">{{ mensaje() }}</p>
         }
       </section>
       <section class="card">
@@ -90,7 +90,7 @@ export class DocView implements OnInit {
   protected readonly isNew = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
-  protected readonly msg = signal('');
+  protected readonly mensaje = signal('');
   protected readonly title = signal('');
   protected readonly slug = signal('');
   protected readonly markdown = signal('');
@@ -117,36 +117,36 @@ export class DocView implements OnInit {
       return;
     }
     try {
-      const d = await this.data.loadDoc(slug);
-      this.doc.set(d);
-      if (d) this.rendered.set(await renderMarkdown(d.markdown));
-    } catch (e) {
-      this.error.set(e instanceof Error ? e.message : 'Error al cargar');
+      const documento = await this.data.loadDoc(slug);
+      this.doc.set(documento);
+      if (documento) this.rendered.set(await renderMarkdown(documento.markdown));
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : 'Error al cargar');
     } finally {
       this.loading.set(false);
     }
   }
 
-  protected when(ms: number): string {
-    return ms ? new Date(ms).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+  protected when(milisegundos: number): string {
+    return milisegundos ? new Date(milisegundos).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
   }
 
-  protected clean(s: string): string {
+  protected clean(texto: string): string {
     this.slugTouched = true;
-    return slugify(s);
+    return slugify(texto);
   }
 
-  protected onTitle(t: string): void {
-    this.title.set(t);
-    if (this.isNew() && !this.slugTouched) this.slug.set(slugify(t));
+  protected onTitle(titulo: string): void {
+    this.title.set(titulo);
+    if (this.isNew() && !this.slugTouched) this.slug.set(slugify(titulo));
   }
 
   protected edit(): void {
-    const d = this.doc();
-    if (!d) return;
-    this.title.set(d.title);
-    this.slug.set(d.slug);
-    this.markdown.set(d.markdown);
+    const documento = this.doc();
+    if (!documento) return;
+    this.title.set(documento.title);
+    this.slug.set(documento.slug);
+    this.markdown.set(documento.markdown);
     this.rendPreview.set('');
     this.error.set('');
     this.editing.set(true);
@@ -165,12 +165,12 @@ export class DocView implements OnInit {
     this.error.set('');
     const title = this.title().trim();
     const slug = this.slug();
-    const md = this.markdown();
+    const textoMarkdown = this.markdown();
     if (!title || !slug) {
       this.error.set('Indica un título y un enlace.');
       return;
     }
-    if (new Blob([md]).size > MAX_DOC_BYTES) {
+    if (new Blob([textoMarkdown]).size > MAX_DOC_BYTES) {
       this.error.set('El documento es demasiado grande (máximo ≈ 800 KB).');
       return;
     }
@@ -180,50 +180,50 @@ export class DocView implements OnInit {
         this.error.set('Ya existe un documento con ese enlace. Cambia el enlace o edita el existente.');
         return;
       }
-      const item: DocItem = { slug, title, markdown: md, updatedAt: Date.now(), updatedBy: this.auth.name() };
+      const item: DocItem = { slug, title, markdown: textoMarkdown, updatedAt: Date.now(), updatedBy: this.auth.name() };
       await this.data.saveDoc(item);
       if (this.isNew()) {
         await this.router.navigate(['/docs', slug], { replaceUrl: true });
         return;
       }
       this.doc.set(item);
-      this.rendered.set(await renderMarkdown(md));
+      this.rendered.set(await renderMarkdown(textoMarkdown));
       this.editing.set(false);
-    } catch (e) {
-      this.error.set('No se ha podido guardar. ' + (e instanceof Error ? e.message : ''));
+    } catch (error) {
+      this.error.set('No se ha podido guardar. ' + (error instanceof Error ? error.message : ''));
     } finally {
       this.busy.set(false);
     }
   }
 
   protected async remove(): Promise<void> {
-    const d = this.doc();
-    if (!d || !confirm(`¿Eliminar «${d.title}»? Esta acción no se puede deshacer.`)) return;
-    await this.data.deleteDoc(d.slug);
+    const documento = this.doc();
+    if (!documento || !confirm(`¿Eliminar «${documento.title}»? Esta acción no se puede deshacer.`)) return;
+    await this.data.deleteDoc(documento.slug);
     await this.router.navigate(['/docs']);
   }
 
   protected async copyLink(): Promise<void> {
-    const d = this.doc();
-    if (!d) return;
-    const url = `${location.origin}/docs/${d.slug}`;
+    const documento = this.doc();
+    if (!documento) return;
+    const enlace = `${location.origin}/docs/${documento.slug}`;
     try {
-      await navigator.clipboard.writeText(url);
-      this.msg.set('Enlace copiado: ' + url);
+      await navigator.clipboard.writeText(enlace);
+      this.mensaje.set('Enlace copiado: ' + enlace);
     } catch {
-      this.msg.set('Enlace: ' + url);
+      this.mensaje.set('Enlace: ' + enlace);
     }
   }
 
   protected download(): void {
-    const d = this.doc();
-    if (!d) return;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([d.markdown], { type: 'text/markdown' }));
-    a.download = `${d.slug}.md`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    const documento = this.doc();
+    if (!documento) return;
+    const anclaDescarga = document.createElement('a');
+    anclaDescarga.href = URL.createObjectURL(new Blob([documento.markdown], { type: 'text/markdown' }));
+    anclaDescarga.download = `${documento.slug}.md`;
+    document.body.appendChild(anclaDescarga);
+    anclaDescarga.click();
+    anclaDescarga.remove();
+    setTimeout(() => URL.revokeObjectURL(anclaDescarga.href), 2000);
   }
 }

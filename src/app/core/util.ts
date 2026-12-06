@@ -1,64 +1,64 @@
-export const pad = (n: number): string => String(n).padStart(2, '0');
+export const rellenarConCero = (numero: number): string => String(numero).padStart(2, '0');
 
 /** Fecha local en formato YYYY-MM-DD (no UTC, para que "hoy" sea el de verdad). */
-export function dateToStr(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export function fechaATexto(fecha: Date): string {
+  return `${fecha.getFullYear()}-${rellenarConCero(fecha.getMonth() + 1)}-${rellenarConCero(fecha.getDate())}`;
 }
 
-export function todayStr(): string {
-  return dateToStr(new Date());
+export function fechaDeHoy(): string {
+  return fechaATexto(new Date());
 }
 
-export function strToDate(s: string): Date {
-  const [y, m, d] = s.split('-').map(Number);
-  return new Date(y, m - 1, d);
+export function textoAFecha(texto: string): Date {
+  const [anio, mes, dia] = texto.split('-').map(Number);
+  return new Date(anio, mes - 1, dia);
 }
 
-export function addDays(s: string, n: number): string {
-  const d = strToDate(s);
-  d.setDate(d.getDate() + n);
-  return dateToStr(d);
+export function addDays(fechaTexto: string, numeroDeDias: number): string {
+  const fecha = textoAFecha(fechaTexto);
+  fecha.setDate(fecha.getDate() + numeroDeDias);
+  return fechaATexto(fecha);
 }
 
 export function nowTime(): string {
-  const d = new Date();
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const ahora = new Date();
+  return `${rellenarConCero(ahora.getHours())}:${rellenarConCero(ahora.getMinutes())}`;
 }
 
 export function uid(): string {
-  const c = globalThis.crypto;
-  if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+  const criptografia = globalThis.crypto;
+  if (criptografia && typeof criptografia.randomUUID === 'function') return criptografia.randomUUID();
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
-export function round(n: number, decimals: number): number {
-  const f = Math.pow(10, decimals);
-  return Math.round(n * f) / f;
+export function round(valor: number, decimals: number): number {
+  const factor = Math.pow(10, decimals);
+  return Math.round(valor * factor) / factor;
 }
 
 /** Formato español: 4,5 */
-export function fmtNum(n: number | null | undefined, maxDecimals = 2): string {
-  if (n === null || n === undefined || Number.isNaN(n)) return '—';
-  return n.toLocaleString('es-ES', { maximumFractionDigits: maxDecimals });
+export function formatearNumero(numero: number | null | undefined, maxDecimals = 2): string {
+  if (numero === null || numero === undefined || Number.isNaN(numero)) return '—';
+  return numero.toLocaleString('es-ES', { maximumFractionDigits: maxDecimals });
 }
 
-export function clone<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v)) as T;
+export function clone<T>(valor: T): T {
+  return JSON.parse(JSON.stringify(valor)) as T;
 }
 
 /** JSON con las claves ordenadas: sirve para comparar objetos aunque Firestore reordene los campos. */
-export function canon(v: unknown): string {
-  return JSON.stringify(v, (_k, val) =>
-    val && typeof val === 'object' && !Array.isArray(val)
-      ? Object.fromEntries(Object.entries(val as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
-      : val,
+export function jsonCanonico(entrada: unknown): string {
+  return JSON.stringify(entrada, (_clave, valor) =>
+    valor && typeof valor === 'object' && !Array.isArray(valor)
+      ? Object.fromEntries(Object.entries(valor as Record<string, unknown>).sort(([primeraClave], [segundaClave]) => primeraClave.localeCompare(segundaClave)))
+      : valor,
   );
 }
 
 /** "Menú del colegio" → "menu-del-colegio" */
-export function slugify(s: string): string {
+export function slugify(texto: string): string {
   return (
-    s
+    texto
       .toLowerCase()
       .normalize('NFD')
       .replace(/[̀-ͯ]/g, '')
@@ -75,6 +75,6 @@ export function slugify(s: string): string {
 export const CLOSE_GRACE_HOURS = 3;
 
 /** ¿Es un día pasado ya cerrado (solo lectura)? Los días de hoy y futuros siempre se pueden editar. */
-export function isClosedDay(date: string, now: Date = new Date()): boolean {
-  return date < dateToStr(new Date(now.getTime() - CLOSE_GRACE_HOURS * 3600 * 1000));
+export function isClosedDay(date: string, ahora: Date = new Date()): boolean {
+  return date < fechaATexto(new Date(ahora.getTime() - CLOSE_GRACE_HOURS * 3600 * 1000));
 }

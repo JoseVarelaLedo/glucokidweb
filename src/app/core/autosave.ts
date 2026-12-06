@@ -4,12 +4,12 @@
  * último guardado. Si cambió, se guarda tras una breve pausa.
  */
 export class AutoSave<T> {
-  private snap = '';
+  private instantanea = '';
   private pending = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
-    private readonly get: () => T | null,
+    private readonly obtenerValor: () => T | null,
     private readonly save: (value: T) => Promise<unknown>,
     private readonly delayMs = 700,
   ) {}
@@ -23,16 +23,16 @@ export class AutoSave<T> {
   reset(value: T | null): void {
     clearTimeout(this.timer);
     this.pending = false;
-    this.snap = JSON.stringify(value);
+    this.instantanea = JSON.stringify(value);
   }
 
   /** llamar desde ngDoCheck. */
   check(): void {
-    const v = this.get();
-    if (v === null) return;
-    const s = JSON.stringify(v);
-    if (s === this.snap) return;
-    this.snap = s;
+    const valor = this.obtenerValor();
+    if (valor === null) return;
+    const instantaneaActual = JSON.stringify(valor);
+    if (instantaneaActual === this.instantanea) return;
+    this.instantanea = instantaneaActual;
     this.pending = true;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), this.delayMs);
@@ -43,10 +43,10 @@ export class AutoSave<T> {
     clearTimeout(this.timer);
     if (!this.pending) return;
     this.pending = false;
-    const v = this.get();
-    if (v === null) return;
+    const valor = this.obtenerValor();
+    if (valor === null) return;
     try {
-      await this.save(JSON.parse(JSON.stringify(v)) as T);
+      await this.save(JSON.parse(JSON.stringify(valor)) as T);
     } catch {
       // el estado de error ya lo refleja DataService; reintentamos en el siguiente cambio.
       this.pending = true;

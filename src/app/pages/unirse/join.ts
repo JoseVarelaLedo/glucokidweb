@@ -105,11 +105,11 @@ export class Join implements OnInit {
     this.phase.set('checking');
     this.error.set('');
     try {
-      const inv = await this.invites.peek(this.code());
-      if (!inv) this.phase.set('invalid');
-      else if (inv.expiresAt <= Date.now()) this.phase.set('expired');
+      const invitacion = await this.invites.peek(this.code());
+      if (!invitacion) this.phase.set('invalid');
+      else if (invitacion.expiresAt <= Date.now()) this.phase.set('expired');
       else {
-        this.invite.set(inv);
+        this.invite.set(invitacion);
         this.phase.set('ready');
       }
     } catch {
@@ -119,8 +119,8 @@ export class Join implements OnInit {
   }
 
   protected async go(): Promise<void> {
-    const inv = this.invite();
-    if (!inv || this.busy()) return;
+    const invitacion = this.invite();
+    if (!invitacion || this.busy()) return;
     this.error.set('');
     if (!this.name.trim()) return this.error.set('Indica tu nombre.');
     if (!this.email.trim()) return this.error.set('Indica tu correo electrónico.');
@@ -128,17 +128,17 @@ export class Join implements OnInit {
     if (this.password !== this.password2) return this.error.set('Las contraseñas no coinciden.');
     this.busy.set(true);
     try {
-      await this.auth.registerWithInvite(inv, this.name, this.email, this.password);
+      await this.auth.registerWithInvite(invitacion, this.name, this.email, this.password);
       this.done.set(true);
       this.finished.emit();
-    } catch (e) {
-      const code = (e as { code?: string }).code ?? '';
+    } catch (error) {
+      const code = (error as { code?: string }).code ?? '';
       if (code === 'permission-denied') {
         this.error.set('La invitación ya no es válida (se ha usado o ha caducado). Pide otra al administrador.');
       } else if (code === 'auth/email-already-in-use') {
         this.error.set('Ya existe una cuenta con ese correo. Entra con ella desde la pantalla de acceso y pide al administrador que la enlace al niño.');
       } else {
-        this.error.set(this.auth.explainCode(e));
+        this.error.set(this.auth.explainCode(error));
       }
     } finally {
       this.busy.set(false);

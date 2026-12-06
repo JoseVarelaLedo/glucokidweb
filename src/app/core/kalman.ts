@@ -35,46 +35,46 @@ export interface KState {
   p22: number;
 }
 
-export function kInit(t0: number, k: KalmanParams = KALMAN): KState {
-  return { t: t0, e: 0, v: 0, p11: k.sd0E ** 2, p12: 0, p22: k.sd0V ** 2 };
+export function iniciarKalman(minutoInicio: number, parametros: KalmanParams = KALMAN): KState {
+  return { t: minutoInicio, e: 0, v: 0, p11: parametros.sd0E ** 2, p12: 0, p22: parametros.sd0V ** 2 };
 }
 
 /** Avanza el estado hasta el minuto t (sin lecturas). */
-export function kPredict(s: KState, t: number, k: KalmanParams = KALMAN): KState {
-  const dt = t - s.t;
-  if (dt <= 0) return s;
-  const fe = Math.exp(-dt / k.tauE);
-  const fv = Math.exp(-dt / k.tauV);
-  const c = k.tauV * (1 - fv);
-  const a = fe * s.p11 + c * s.p12; // (F·P)[0][0]
-  const b = fe * s.p12 + c * s.p22; // (F·P)[0][1]
+export function predecirKalman(estado: KState, minuto: number, parametros: KalmanParams = KALMAN): KState {
+  const incrementoMinutos = minuto - estado.t;
+  if (incrementoMinutos <= 0) return estado;
+  const decaimientoError = Math.exp(-incrementoMinutos / parametros.tauE);
+  const decaimientoVelocidad = Math.exp(-incrementoMinutos / parametros.tauV);
+  const acoplamiento = parametros.tauV * (1 - decaimientoVelocidad);
+  const covarianzaPropagadaError = decaimientoError * estado.p11 + acoplamiento * estado.p12; // (F·P)[0][0]
+  const covarianzaPropagadaCruzada = decaimientoError * estado.p12 + acoplamiento * estado.p22; // (F·P)[0][1]
   return {
-    t,
-    e: fe * s.e + c * s.v,
-    v: fv * s.v,
-    p11: a * fe + b * c + k.qE * dt,
-    p12: b * fv,
-    p22: fv * fv * s.p22 + k.qV * dt,
+    t: minuto,
+    e: decaimientoError * estado.e + acoplamiento * estado.v,
+    v: decaimientoVelocidad * estado.v,
+    p11: covarianzaPropagadaError * decaimientoError + covarianzaPropagadaCruzada * acoplamiento + parametros.qE * incrementoMinutos,
+    p12: covarianzaPropagadaCruzada * decaimientoVelocidad,
+    p22: decaimientoVelocidad * decaimientoVelocidad * estado.p22 + parametros.qV * incrementoMinutos,
   };
 }
 
 /** Corrige el estado con una lectura: `resid` = lectura − previsión del modelo en ese minuto; `r` = varianza del ruido de la lectura. */
-export function kUpdate(s: KState, resid: number, r: number): KState {
-  const y = resid - s.e;
+export function corregirKalman(estado: KState, residuo: number, ruidoLectura: number): KState {
+  const innovacion = residuo - estado.e;
   // lectura muy atípica (más de 3 desviaciones): se le da menos peso
-  const rr = Math.max(r, (y * y) / 9 - s.p11);
-  const S = s.p11 + rr;
-  const k1 = s.p11 / S;
-  const k2 = s.p12 / S;
+  const ruidoEfectivo = Math.max(ruidoLectura, (innovacion * innovacion) / 9 - estado.p11);
+  const varianzaInnovacion = estado.p11 + ruidoEfectivo;
+  const gananciaError = estado.p11 / varianzaInnovacion;
+  const gananciaVelocidad = estado.p12 / varianzaInnovacion;
   return {
-    t: s.t,
-    e: s.e + k1 * y,
-    v: s.v + k2 * y,
-    p11: (1 - k1) * s.p11,
-    p12: (1 - k1) * s.p12,
-    p22: s.p22 - k2 * s.p12,
+    t: estado.t,
+    e: estado.e + gananciaError * innovacion,
+    v: estado.v + gananciaVelocidad * innovacion,
+    p11: (1 - gananciaError) * estado.p11,
+    p12: (1 - gananciaError) * estado.p12,
+    p22: estado.p22 - gananciaVelocidad * estado.p12,
   };
 }
 
 /** Desviación típica (mg/dL) del error estimado. */
-export const kSd = (s: KState): number => Math.sqrt(Math.max(0, s.p11));
+export const desviacionKalman = (estado: KState): number => Math.sqrt(Math.max(0, estado.p11));

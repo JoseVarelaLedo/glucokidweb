@@ -28,7 +28,7 @@ export const AI_MIN_BASE_RMSE = 12; // si el modelo ya acierta mejor que esto, n
 export const AI_MIN_GAIN = 0.05;
 const GRID_FIRST = 20;
 const GRID_STEP = 20;
-const NEAR = 7;
+const TOLERANCIA_SENSOR_MIN = 7;
 export const N_FEATURES = 10;
 
 export interface Sample {
@@ -47,61 +47,61 @@ export interface Dataset {
 }
 
 /** Variables de entrada de la red para un instante `h` (min desde el inicio) con previsión base `delta` (mg/dL sobre la glucemia inicial). */
-export function features(c: ResidualCtx, h: number, delta: number): number[] {
-  const a = (2 * Math.PI * c.hour) / 24;
-  return [h / 300, c.g0 / 200, c.rate / 2.5, Math.sin(a), Math.cos(a), c.carbG / 100, c.units / 10, c.iob / 5, delta / 100, c.fat ? 1 : 0];
+export function features(contexto: ResidualCtx, minutosDesdeInicio: number, delta: number): number[] {
+  const angulo = (2 * Math.PI * contexto.hour) / 24;
+  return [minutosDesdeInicio / 300, contexto.g0 / 200, contexto.rate / 2.5, Math.sin(angulo), Math.cos(angulo), contexto.carbG / 100, contexto.units / 10, contexto.iob / 5, delta / 100, contexto.fat ? 1 : 0];
 }
 
-function nearest(pts: Array<{ t: number; g: number }>, t: number): number | null {
+function nearest(puntos: Array<{ t: number; g: number }>, instante: number): number | null {
   let best: number | null = null;
-  let bd = NEAR + 0.001;
-  for (const p of pts) {
-    const d = Math.abs(p.t - t);
-    if (d < bd) {
-      bd = d;
-      best = p.g;
+  let mejorDistancia = TOLERANCIA_SENSOR_MIN + 0.001;
+  for (const punto of puntos) {
+    const distancia = Math.abs(punto.t - instante);
+    if (distancia < mejorDistancia) {
+      mejorDistancia = distancia;
+      best = punto.g;
     }
   }
   return best;
 }
 
 /** Muestras (previsión del modelo vs sensor) de todas las comidas con curva continua completa, sin ejercicio ni datos dudosos. */
-export function buildDataset(days: DayRecord[], s: Settings, foods: Food[], fit: ModelFit): Dataset {
+export function buildDataset(days: DayRecord[], ajustes: Settings, foods: Food[], fit: ModelFit): Dataset {
   const samples: Sample[] = [];
   const dates = new Set<string>();
-  const eps = new Set<string>();
-  const slotEps: Record<Slot, Set<string>> = { manana: new Set(), mediodia: new Set(), noche: new Set() };
-  const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
+  const idsEpisodios = new Set<string>();
+  const episodiosPorFranja: Record<Slot, Set<string>> = { manana: new Set(), mediodia: new Set(), noche: new Set() };
+  const sorted = [...days].sort((primero, segundo) => primero.date.localeCompare(segundo.date));
   for (const day of sorted) {
-    const sp = sensorPoints(day.sensor);
-    if (sp.length < 20) continue;
-    const an = analyzeDay(day, s, foods, fit, null);
-    for (const ep of an.episodes) {
-      if (ep.points.length < 4 || !ep.ctx || ep.nowT !== undefined || ep.confidence === 'baja') continue;
-      if (ep.recs.some((r) => r.code === 'ejercicio' || r.code === 'sin-dosis')) continue;
-      const id = `${day.date}|${ep.mealId}`;
+    const puntosSensor = sensorPoints(day.sensor);
+    if (puntosSensor.length < 20) continue;
+    const analisis = analyzeDay(day, ajustes, foods, fit, null);
+    for (const episodio of analisis.episodes) {
+      if (episodio.points.length < 4 || !episodio.ctx || episodio.nowT !== undefined || episodio.confidence === 'baja') continue;
+      if (episodio.recs.some((recomendacion) => recomendacion.code === 'ejercicio' || recomendacion.code === 'sin-dosis')) continue;
+      const idEpisodio = `${day.date}|${episodio.mealId}`;
       let used = 0;
-      for (const p of ep.points) {
-        const h = p.t - ep.t0;
-        if (h < GRID_FIRST || (h - GRID_FIRST) % GRID_STEP !== 0) continue;
-        const gs = nearest(sp, p.t);
-        if (gs === null) continue;
-        samples.push({ ep: id, date: day.date, x: features(ep.ctx, h, p.g - ep.g0), y: gs - p.g });
+      for (const punto of episodio.points) {
+        const minutosDesdeInicio = punto.t - episodio.t0;
+        if (minutosDesdeInicio < GRID_FIRST || (minutosDesdeInicio - GRID_FIRST) % GRID_STEP !== 0) continue;
+        const glucosaSensor = nearest(puntosSensor, punto.t);
+        if (glucosaSensor === null) continue;
+        samples.push({ ep: idEpisodio, date: day.date, x: features(episodio.ctx, minutosDesdeInicio, punto.g - episodio.g0), y: glucosaSensor - punto.g });
         used++;
       }
       if (used >= 3) {
-        eps.add(id);
+        idsEpisodios.add(idEpisodio);
         dates.add(day.date);
-        slotEps[slotOf(ep.t0)].add(id);
+        episodiosPorFranja[slotOf(episodio.t0)].add(idEpisodio);
       } else samples.length -= used;
     }
   }
-  const baseRmse = samples.length ? Math.sqrt(samples.reduce((a, x) => a + x.y * x.y, 0) / samples.length) : 0;
+  const baseRmse = samples.length ? Math.sqrt(samples.reduce((acumulado, muestra) => acumulado + muestra.y * muestra.y, 0) / samples.length) : 0;
   return {
     samples,
-    episodes: eps.size,
+    episodes: idsEpisodios.size,
     days: dates.size,
-    bySlot: { manana: slotEps.manana.size, mediodia: slotEps.mediodia.size, noche: slotEps.noche.size },
+    bySlot: { manana: episodiosPorFranja.manana.size, mediodia: episodiosPorFranja.mediodia.size, noche: episodiosPorFranja.noche.size },
     baseRmse,
   };
 }
@@ -116,17 +116,17 @@ export interface Readiness {
   missing: string[];
 }
 
-export function readiness(ds: Dataset): Readiness {
+export function readiness(conjuntoDatos: Dataset): Readiness {
   const missing: string[] = [];
-  const slotsOk = SLOTS.filter((x) => ds.bySlot[x.id] >= AI_SLOT_MIN).length;
-  if (ds.episodes < AI_MIN_EPISODES) missing.push(`comidas con curva del sensor: ${ds.episodes} de ${AI_MIN_EPISODES}`);
-  if (ds.days < AI_MIN_DAYS) missing.push(`días distintos: ${ds.days} de ${AI_MIN_DAYS}`);
-  if (ds.samples.length < AI_MIN_SAMPLES) missing.push(`comparaciones previsto-real: ${ds.samples.length} de ${AI_MIN_SAMPLES}`);
+  const slotsOk = SLOTS.filter((franja) => conjuntoDatos.bySlot[franja.id] >= AI_SLOT_MIN).length;
+  if (conjuntoDatos.episodes < AI_MIN_EPISODES) missing.push(`comidas con curva del sensor: ${conjuntoDatos.episodes} de ${AI_MIN_EPISODES}`);
+  if (conjuntoDatos.days < AI_MIN_DAYS) missing.push(`días distintos: ${conjuntoDatos.days} de ${AI_MIN_DAYS}`);
+  if (conjuntoDatos.samples.length < AI_MIN_SAMPLES) missing.push(`comparaciones previsto-real: ${conjuntoDatos.samples.length} de ${AI_MIN_SAMPLES}`);
   if (slotsOk < AI_MIN_SLOTS) missing.push(`franjas del día con al menos ${AI_SLOT_MIN} comidas: ${slotsOk} de ${AI_MIN_SLOTS}`);
-  const learnable = ds.baseRmse >= AI_MIN_BASE_RMSE;
+  const learnable = conjuntoDatos.baseRmse >= AI_MIN_BASE_RMSE;
   const enough = !missing.length;
-  if (enough && !learnable) missing.push(`el modelo ya acierta bien (error medio ${Math.round(ds.baseRmse)} mg/dL): no hay mucho que aprender`);
-  return { ready: enough && learnable, episodes: ds.episodes, days: ds.days, samples: ds.samples.length, baseRmse: ds.baseRmse, missing };
+  if (enough && !learnable) missing.push(`el modelo ya acierta bien (error medio ${Math.round(conjuntoDatos.baseRmse)} mg/dL): no hay mucho que aprender`);
+  return { ready: enough && learnable, episodes: conjuntoDatos.episodes, days: conjuntoDatos.days, samples: conjuntoDatos.samples.length, baseRmse: conjuntoDatos.baseRmse, missing };
 }
 
 export interface TrainResult {
@@ -139,72 +139,72 @@ export interface TrainResult {
   dispose: () => void;
 }
 
-const clampN = (v: number, m: number): number => Math.max(-m, Math.min(m, v));
+const acotarSimetrico = (valor: number, limite: number): number => Math.max(-limite, Math.min(limite, valor));
 
 /** Entrena la red (carga TensorFlow.js la primera vez). Las comidas más recientes (25 %) se reservan para validar. */
-export async function trainResidual(ds: Dataset, progress?: (msg: string) => void): Promise<TrainResult> {
+export async function trainResidual(conjuntoDatos: Dataset, progress?: (mensaje: string) => void): Promise<TrainResult> {
   progress?.('Cargando TensorFlow.js…');
-  const [tf, tfl] = await Promise.all([import('@tensorflow/tfjs-core'), import('@tensorflow/tfjs-layers'), import('@tensorflow/tfjs-backend-cpu')]);
-  await tf.setBackend('cpu'); // un modelo diminuto: la CPU basta y evita crear contextos gráficos
-  await tf.ready();
+  const [tensorflowNucleo, tensorflowCapas] = await Promise.all([import('@tensorflow/tfjs-core'), import('@tensorflow/tfjs-layers'), import('@tensorflow/tfjs-backend-cpu')]);
+  await tensorflowNucleo.setBackend('cpu'); // un modelo diminuto: la CPU basta y evita crear contextos gráficos
+  await tensorflowNucleo.ready();
 
   const order: string[] = [];
-  for (const x of ds.samples) if (!order.includes(x.ep)) order.push(x.ep); // ya están en orden de fecha
-  const nVal = Math.max(8, Math.round(order.length * 0.25));
-  const valIds = new Set(order.slice(-nVal));
-  const train = ds.samples.filter((x) => !valIds.has(x.ep));
-  const val = ds.samples.filter((x) => valIds.has(x.ep));
-  const out: TrainResult = { useful: false, samples: ds.samples.length, episodes: order.length, valBase: 0, valModel: 0, hook: null, dispose: () => undefined };
-  if (train.length < 100 || val.length < 40) return out;
+  for (const muestra of conjuntoDatos.samples) if (!order.includes(muestra.ep)) order.push(muestra.ep); // ya están en orden de fecha
+  const cantidadValidacion = Math.max(8, Math.round(order.length * 0.25));
+  const idsValidacion = new Set(order.slice(-cantidadValidacion));
+  const muestrasEntrenamiento = conjuntoDatos.samples.filter((muestra) => !idsValidacion.has(muestra.ep));
+  const muestrasValidacion = conjuntoDatos.samples.filter((muestra) => idsValidacion.has(muestra.ep));
+  const resultado: TrainResult = { useful: false, samples: conjuntoDatos.samples.length, episodes: order.length, valBase: 0, valModel: 0, hook: null, dispose: () => undefined };
+  if (muestrasEntrenamiento.length < 100 || muestrasValidacion.length < 40) return resultado;
 
   const build = (): LAYERS.Sequential => {
-    const m = tfl.sequential();
-    m.add(tfl.layers.dense({ units: 12, activation: 'relu', inputShape: [N_FEATURES], kernelRegularizer: tfl.regularizers.l2({ l2: 0.01 }) }));
-    m.add(tfl.layers.dense({ units: 6, activation: 'relu', kernelRegularizer: tfl.regularizers.l2({ l2: 0.01 }) }));
-    m.add(tfl.layers.dense({ units: 1 }));
-    m.compile({ optimizer: tf.train.adam(0.01), loss: 'meanSquaredError' });
-    return m;
+    const modelo = tensorflowCapas.sequential();
+    modelo.add(tensorflowCapas.layers.dense({ units: 12, activation: 'relu', inputShape: [N_FEATURES], kernelRegularizer: tensorflowCapas.regularizers.l2({ l2: 0.01 }) }));
+    modelo.add(tensorflowCapas.layers.dense({ units: 6, activation: 'relu', kernelRegularizer: tensorflowCapas.regularizers.l2({ l2: 0.01 }) }));
+    modelo.add(tensorflowCapas.layers.dense({ units: 1 }));
+    modelo.compile({ optimizer: tensorflowNucleo.train.adam(0.01), loss: 'meanSquaredError' });
+    return modelo;
   };
-  const toT = (a: Sample[]) => ({ x: tf.tensor2d(a.map((s) => s.x)), y: tf.tensor2d(a.map((s) => [clampN(s.y, 120) / MAX_CORR])) });
-  const predict = (m: LAYERS.Sequential, a: Sample[]): number[] =>
-    tf.tidy(() => Array.from((m.predict(tf.tensor2d(a.map((s) => s.x))) as CORE.Tensor).dataSync()).map((v) => clampN(v * MAX_CORR, MAX_CORR)));
-  const rmseOf = (a: Sample[], c: number[]): number => Math.sqrt(a.reduce((s, x, i) => s + (x.y - c[i]) ** 2, 0) / a.length);
+  const convertirATensores = (muestras: Sample[]) => ({ x: tensorflowNucleo.tensor2d(muestras.map((muestra) => muestra.x)), y: tensorflowNucleo.tensor2d(muestras.map((muestra) => [acotarSimetrico(muestra.y, 120) / MAX_CORR])) });
+  const predict = (modelo: LAYERS.Sequential, muestras: Sample[]): number[] =>
+    tensorflowNucleo.tidy(() => Array.from((modelo.predict(tensorflowNucleo.tensor2d(muestras.map((muestra) => muestra.x))) as CORE.Tensor).dataSync()).map((valor) => acotarSimetrico(valor * MAX_CORR, MAX_CORR)));
+  const rmseOf = (muestras: Sample[], correcciones: number[]): number => Math.sqrt(muestras.reduce((acumulado, muestra, indice) => acumulado + (muestra.y - correcciones[indice]) ** 2, 0) / muestras.length);
 
   progress?.('Entrenando con las comidas anteriores…');
-  const tr = toT(train);
-  const va = toT(val);
-  const m1 = build();
-  const hist = await m1.fit(tr.x, tr.y, {
+  const tensoresEntrenamiento = convertirATensores(muestrasEntrenamiento);
+  const tensoresValidacion = convertirATensores(muestrasValidacion);
+  const modeloValidacion = build();
+  const historial = await modeloValidacion.fit(tensoresEntrenamiento.x, tensoresEntrenamiento.y, {
     epochs: 150,
     batchSize: 32,
     shuffle: true,
-    validationData: [va.x, va.y],
+    validationData: [tensoresValidacion.x, tensoresValidacion.y],
     verbose: 0,
-    callbacks: [tfl.callbacks.earlyStopping({ monitor: 'val_loss', patience: 12 })],
+    callbacks: [tensorflowCapas.callbacks.earlyStopping({ monitor: 'val_loss', patience: 12 })],
   });
-  const bestEpochs = Math.max(10, hist.epoch.length - 12);
-  out.valBase = rmseOf(val, val.map(() => 0));
-  out.valModel = rmseOf(val, predict(m1, val));
-  tr.x.dispose(); tr.y.dispose(); va.x.dispose(); va.y.dispose();
-  m1.dispose();
-  out.useful = out.valBase > 0 && 1 - out.valModel / out.valBase >= AI_MIN_GAIN;
-  if (!out.useful) return out;
+  const bestEpochs = Math.max(10, historial.epoch.length - 12);
+  resultado.valBase = rmseOf(muestrasValidacion, muestrasValidacion.map(() => 0));
+  resultado.valModel = rmseOf(muestrasValidacion, predict(modeloValidacion, muestrasValidacion));
+  tensoresEntrenamiento.x.dispose(); tensoresEntrenamiento.y.dispose(); tensoresValidacion.x.dispose(); tensoresValidacion.y.dispose();
+  modeloValidacion.dispose();
+  resultado.useful = resultado.valBase > 0 && 1 - resultado.valModel / resultado.valBase >= AI_MIN_GAIN;
+  if (!resultado.useful) return resultado;
 
   // validada: se reentrena con todas las comidas, el mismo número de épocas
   progress?.('Reentrenando con todos los datos…');
-  const all = toT(ds.samples);
+  const all = convertirATensores(conjuntoDatos.samples);
   const model = build();
   await model.fit(all.x, all.y, { epochs: bestEpochs, batchSize: 32, shuffle: true, verbose: 0 });
   all.x.dispose(); all.y.dispose();
-  out.hook = (ctx, hs, deltas) => {
-    if (!hs.length) return [];
-    const x = hs.map((h, i) => features(ctx, h, deltas[i]));
-    return tf.tidy(() => {
-      const raw = Array.from((model.predict(tf.tensor2d(x)) as CORE.Tensor).dataSync());
+  resultado.hook = (contexto, horizontesMin, deltas) => {
+    if (!horizontesMin.length) return [];
+    const entradas = horizontesMin.map((minutosDesdeInicio, indice) => features(contexto, minutosDesdeInicio, deltas[indice]));
+    return tensorflowNucleo.tidy(() => {
+      const raw = Array.from((model.predict(tensorflowNucleo.tensor2d(entradas)) as CORE.Tensor).dataSync());
       // en el ancla (h = 0) la corrección es cero y entra poco a poco (la glucemia inicial es una medición)
-      return raw.map((v, i) => clampN(v * MAX_CORR, MAX_CORR) * Math.min(1, hs[i] / 30));
+      return raw.map((valor, indice) => acotarSimetrico(valor * MAX_CORR, MAX_CORR) * Math.min(1, horizontesMin[indice] / 30));
     });
   };
-  out.dispose = () => model.dispose();
-  return out;
+  resultado.dispose = () => model.dispose();
+  return resultado;
 }

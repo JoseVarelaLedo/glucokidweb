@@ -21,7 +21,7 @@ export const HORIZONS = [60, 120, 180];
 /** Mínimo de comidas para fiarse de una celda de la tabla. */
 export const MIN_CELL = 6;
 /** Margen (mg/dL) para contar un acierto «cercano». */
-export const NEAR = 30;
+export const TOLERANCIA_CERCANA_MGDL = 30;
 /** Residuos mínimos por instante para dibujar la banda. */
 export const MIN_BAND_N = 20;
 /** Cuantiles de la banda: el 80 % central de los casos. */
@@ -58,50 +58,50 @@ interface Pt {
 }
 
 function seriesOf(day: DayRecord | undefined, offset: number): Pt[] {
-  const s = day?.sensor;
+  const datosSensor = day?.sensor;
   const out: Pt[] = [];
-  if (!Array.isArray(s)) return out;
-  for (let i = 0; i + 1 < s.length; i += 2) {
-    if (Number.isFinite(s[i]) && Number.isFinite(s[i + 1]) && s[i + 1] > 0) out.push({ t: s[i] + offset, g: s[i + 1] });
+  if (!Array.isArray(datosSensor)) return out;
+  for (let indice = 0; indice + 1 < datosSensor.length; indice += 2) {
+    if (Number.isFinite(datosSensor[indice]) && Number.isFinite(datosSensor[indice + 1]) && datosSensor[indice + 1] > 0) out.push({ t: datosSensor[indice] + offset, g: datosSensor[indice + 1] });
   }
   return out;
 }
 
 /** Una fila por comida con curva y por instante comparable. */
-export function collectRecords(days: DayRecord[], s: Settings, foods: Food[]): EvalRecord[] {
-  const byDate = new Map(days.map((d) => [d.date, d]));
+export function collectRecords(days: DayRecord[], ajustes: Settings, foods: Food[]): EvalRecord[] {
+  const byDate = new Map(days.map((dia) => [dia.date, dia]));
   const out: EvalRecord[] = [];
   for (const day of days) {
-    const a = analyzeDay(day, s, foods);
-    if (!a.ready) continue;
+    const analisis = analyzeDay(day, ajustes, foods);
+    if (!analisis.ready) continue;
     // la serie de la noche siguiente permite valorar la cena
-    const series = [...seriesOf(day, 0), ...seriesOf(byDate.get(addDays(day.date, 1)), 1440)].sort((x, y) => x.t - y.t);
-    for (const ep of a.episodes) {
-      if (ep.points.length < 2 || ep.confidence === 'baja') continue;
-      const last = ep.points[ep.points.length - 1].t;
-      for (const dt of GRID) {
-        const t = ep.t0 + dt;
-        if (t > last) break;
-        const pred = predictedAt(ep, t);
+    const series = [...seriesOf(day, 0), ...seriesOf(byDate.get(addDays(day.date, 1)), 1440)].sort((primero, segundo) => primero.t - segundo.t);
+    for (const episodio of analisis.episodes) {
+      if (episodio.points.length < 2 || episodio.confidence === 'baja') continue;
+      const last = episodio.points[episodio.points.length - 1].t;
+      for (const incrementoMinutos of GRID) {
+        const instante = episodio.t0 + incrementoMinutos;
+        if (instante > last) break;
+        const pred = predictedAt(episodio, instante);
         if (pred === null) continue;
         let truth: number | null = null;
-        let src: TruthSrc = 'sensor';
-        const sv = sensorAt(series, t);
-        if (sv) truth = sv.v;
+        let origenVerdad: TruthSrc = 'sensor';
+        const valorSensor = sensorAt(series, instante);
+        if (valorSensor) truth = valorSensor.v;
         else {
           let best: { d: number; g: number } | null = null;
-          for (const m of a.measured) {
-            const d = Math.abs(m.t - t);
+          for (const medicion of analisis.measured) {
+            const distancia = Math.abs(medicion.t - instante);
             // el propio valor de partida no cuenta como «verdad» posterior
-            if (d <= MAX_GAP && m.t > ep.t0 + 5 && (!best || d < best.d)) best = { d, g: m.g };
+            if (distancia <= MAX_GAP && medicion.t > episodio.t0 + 5 && (!best || distancia < best.d)) best = { d: distancia, g: medicion.g };
           }
           if (best) {
             truth = best.g;
-            src = 'manual';
+            origenVerdad = 'manual';
           }
         }
         if (truth === null) continue;
-        out.push({ date: day.date, mealId: ep.mealId, meal: ep.name, t0: ep.t0, minutes: dt, pred, truth, naive: ep.g0, src, confidence: ep.confidence });
+        out.push({ date: day.date, mealId: episodio.mealId, meal: episodio.name, t0: episodio.t0, minutes: incrementoMinutos, pred, truth, naive: episodio.g0, src: origenVerdad, confidence: episodio.confidence });
       }
     }
   }
@@ -116,7 +116,7 @@ export interface Metric {
   mae: number;
   /** Media de (real − previsto): positivo = la glucemia real queda por encima de lo previsto. */
   bias: number;
-  /** Fracción de casos a menos de NEAR mg/dL de lo real. */
+  /** Fracción de casos a menos de TOLERANCIA_CERCANA_MGDL mg/dL de lo real. */
   near: number;
   /** Error absoluto medio de «la glucemia no cambia». */
   naiveMae: number;
@@ -126,21 +126,21 @@ export interface Metric {
   enough: boolean;
 }
 
-const mean = (xs: number[]): number => xs.reduce((a, b) => a + b, 0) / xs.length;
+const mean = (valores: number[]): number => valores.reduce((acumulado, elemento) => acumulado + elemento, 0) / valores.length;
 
-export function metric(rs: EvalRecord[]): Metric | null {
-  if (!rs.length) return null;
-  const err = rs.map((r) => r.truth - r.pred);
-  const mae = mean(err.map(Math.abs));
-  const naiveMae = mean(rs.map((r) => Math.abs(r.truth - r.naive)));
+export function metric(registros: EvalRecord[]): Metric | null {
+  if (!registros.length) return null;
+  const errores = registros.map((registro) => registro.truth - registro.pred);
+  const errorAbsolutoMedio = mean(errores.map(Math.abs));
+  const naiveMae = mean(registros.map((registro) => Math.abs(registro.truth - registro.naive)));
   return {
-    n: rs.length,
-    mae,
-    bias: mean(err),
-    near: err.filter((e) => Math.abs(e) <= NEAR).length / rs.length,
+    n: registros.length,
+    mae: errorAbsolutoMedio,
+    bias: mean(errores),
+    near: errores.filter((error) => Math.abs(error) <= TOLERANCIA_CERCANA_MGDL).length / registros.length,
     naiveMae,
-    skill: naiveMae > 0 ? 1 - mae / naiveMae : null,
-    enough: rs.length >= MIN_CELL,
+    skill: naiveMae > 0 ? 1 - errorAbsolutoMedio / naiveMae : null,
+    enough: registros.length >= MIN_CELL,
   };
 }
 
@@ -171,50 +171,50 @@ export interface Evaluation {
   notes: string[];
 }
 
-const mealsOf = (rs: EvalRecord[]): number => new Set(rs.map((r) => r.date + '|' + r.mealId)).size;
+const mealsOf = (registros: EvalRecord[]): number => new Set(registros.map((registro) => registro.date + '|' + registro.mealId)).size;
 
-function group(label: string, rs: EvalRecord[]): Group {
-  return { label, meals: mealsOf(rs), cells: HORIZONS.map((h) => metric(rs.filter((r) => r.minutes === h))) };
+function group(label: string, registros: EvalRecord[]): Group {
+  return { label, meals: mealsOf(registros), cells: HORIZONS.map((horizonte) => metric(registros.filter((registro) => registro.minutes === horizonte))) };
 }
 
 export function evaluate(records: EvalRecord[]): Evaluation {
-  const rs = records.filter((r) => r.confidence !== 'baja');
-  const horizons = HORIZONS.map((h) => ({ minutes: h, m: metric(rs.filter((r) => r.minutes === h)) }));
-  const names = [...new Set(rs.map((r) => r.meal))].sort((a, b) => {
-    const ta = median(rs.filter((r) => r.meal === a).map((r) => r.t0));
-    const tb = median(rs.filter((r) => r.meal === b).map((r) => r.t0));
-    return ta - tb;
+  const registrosFiables = records.filter((registro) => registro.confidence !== 'baja');
+  const horizons = HORIZONS.map((horizonte) => ({ minutes: horizonte, m: metric(registrosFiables.filter((registro) => registro.minutes === horizonte)) }));
+  const names = [...new Set(registrosFiables.map((registro) => registro.meal))].sort((primero, segundo) => {
+    const minutoMedioPrimero = median(registrosFiables.filter((registro) => registro.meal === primero).map((registro) => registro.t0));
+    const minutoMedioSegundo = median(registrosFiables.filter((registro) => registro.meal === segundo).map((registro) => registro.t0));
+    return minutoMedioPrimero - minutoMedioSegundo;
   });
-  const byMeal = names.map((n) => group(n, rs.filter((r) => r.meal === n)));
-  const byPart = PARTS.map((p) => group(p.label, rs.filter((r) => r.t0 >= p.from && r.t0 < p.to))).filter((g) => g.meals > 0);
+  const byMeal = names.map((nombre) => group(nombre, registrosFiables.filter((registro) => registro.meal === nombre)));
+  const byPart = PARTS.map((parte) => group(parte.label, registrosFiables.filter((registro) => registro.t0 >= parte.from && registro.t0 < parte.to))).filter((grupo) => grupo.meals > 0);
 
   const notes: string[] = [];
-  const h2 = horizons.find((h) => h.minutes === 120)?.m ?? null;
-  if (!h2 || !h2.enough) {
-    notes.push(`Todavía hay pocos datos para valorar la previsión a las 2 h (${h2 ? h2.n : 0} comparaciones; hacen falta al menos ${MIN_CELL}). Importa el CSV del sensor y sigue anotando comidas con dosis.`);
+  const horizonteDosHoras = horizons.find((horizonte) => horizonte.minutes === 120)?.m ?? null;
+  if (!horizonteDosHoras || !horizonteDosHoras.enough) {
+    notes.push(`Todavía hay pocos datos para valorar la previsión a las 2 h (${horizonteDosHoras ? horizonteDosHoras.n : 0} comparaciones; hacen falta al menos ${MIN_CELL}). Importa el CSV del sensor y sigue anotando comidas con dosis.`);
   } else {
-    const dir = Math.abs(h2.bias) < 10 ? null : h2.bias > 0 ? 'por encima' : 'por debajo';
+    const direccion = Math.abs(horizonteDosHoras.bias) < 10 ? null : horizonteDosHoras.bias > 0 ? 'por encima' : 'por debajo';
     notes.push(
-      `A las 2 h de la comida la previsión se desvía de media ${Math.round(h2.mae)} mg/dL (${Math.round(h2.near * 100)} % de los casos a menos de ${NEAR} mg/dL).` +
-        (dir ? ` De media, lo real queda ${Math.round(Math.abs(h2.bias))} mg/dL ${dir} de lo previsto.` : ''),
+      `A las 2 h de la comida la previsión se desvía de media ${Math.round(horizonteDosHoras.mae)} mg/dL (${Math.round(horizonteDosHoras.near * 100)} % de los casos a menos de ${TOLERANCIA_CERCANA_MGDL} mg/dL).` +
+        (direccion ? ` De media, lo real queda ${Math.round(Math.abs(horizonteDosHoras.bias))} mg/dL ${direccion} de lo previsto.` : ''),
     );
-    if (h2.skill !== null) {
+    if (horizonteDosHoras.skill !== null) {
       notes.push(
-        h2.skill > 0.1
-          ? `Mejora a «la glucemia sigue igual» en un ${Math.round(h2.skill * 100)} %.`
+        horizonteDosHoras.skill > 0.1
+          ? `Mejora a «la glucemia sigue igual» en un ${Math.round(horizonteDosHoras.skill * 100)} %.`
           : 'A las 2 h no mejora de forma clara a suponer que la glucemia sigue igual: tómala solo como orientación.',
       );
     }
   }
-  const worst = [...byMeal].filter((g) => g.cells[1]?.enough).sort((a, b) => (b.cells[1]?.mae ?? 0) - (a.cells[1]?.mae ?? 0))[0];
-  if (worst && byMeal.filter((g) => g.cells[1]?.enough).length > 1) {
+  const worst = [...byMeal].filter((grupo) => grupo.cells[1]?.enough).sort((primero, segundo) => (segundo.cells[1]?.mae ?? 0) - (primero.cells[1]?.mae ?? 0))[0];
+  if (worst && byMeal.filter((grupo) => grupo.cells[1]?.enough).length > 1) {
     notes.push(`La comida con más desviación a las 2 h es «${worst.label}» (${Math.round(worst.cells[1]?.mae ?? 0)} mg/dL de media).`);
   }
   return {
-    meals: mealsOf(rs),
-    days: new Set(rs.map((r) => r.date)).size,
-    records: rs.length,
-    sensorShare: rs.length ? rs.filter((r) => r.src === 'sensor').length / rs.length : 0,
+    meals: mealsOf(registrosFiables),
+    days: new Set(registrosFiables.map((registro) => registro.date)).size,
+    records: registrosFiables.length,
+    sensorShare: registrosFiables.length ? registrosFiables.filter((registro) => registro.src === 'sensor').length / registrosFiables.length : 0,
     horizons,
     byMeal,
     byPart,
@@ -225,12 +225,12 @@ export function evaluate(records: EvalRecord[]): Evaluation {
 /* ---------------- bandas de incertidumbre ---------------- */
 
 /** Cuantil con interpolación lineal de una lista ordenada. */
-export function quantile(sorted: number[], q: number): number {
+export function quantile(sorted: number[], cuantil: number): number {
   if (!sorted.length) return NaN;
-  const p = (sorted.length - 1) * q;
-  const lo = Math.floor(p);
-  const hi = Math.ceil(p);
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (p - lo);
+  const posicion = (sorted.length - 1) * cuantil;
+  const indiceInferior = Math.floor(posicion);
+  const indiceSuperior = Math.ceil(posicion);
+  return sorted[indiceInferior] + (sorted[indiceSuperior] - sorted[indiceInferior]) * (posicion - indiceInferior);
 }
 
 export interface BandModel {
@@ -254,79 +254,79 @@ export interface BandModel {
 }
 
 export function buildBands(records: EvalRecord[]): BandModel {
-  const rs = records.filter((r) => r.confidence !== 'baja');
-  const lo: number[] = [];
-  const mid: number[] = [];
-  const hi: number[] = [];
-  const nn: number[] = [];
+  const registrosFiables = records.filter((registro) => registro.confidence !== 'baja');
+  const cuantilesBajos: number[] = [];
+  const cuantilesMedianos: number[] = [];
+  const cuantilesAltos: number[] = [];
+  const cantidades: number[] = [];
   let hits = 0;
   let tested = 0;
-  for (const dt of GRID) {
-    const at = rs.filter((r) => r.minutes === dt).sort((a, b) => a.date.localeCompare(b.date));
-    const res = at.map((r) => r.truth - r.pred).sort((a, b) => a - b);
-    nn.push(at.length);
+  for (const incrementoMinutos of GRID) {
+    const at = registrosFiables.filter((registro) => registro.minutes === incrementoMinutos).sort((primero, segundo) => primero.date.localeCompare(segundo.date));
+    const residuos = at.map((registro) => registro.truth - registro.pred).sort((primero, segundo) => primero - segundo);
+    cantidades.push(at.length);
     if (at.length >= MIN_BAND_N) {
-      lo.push(quantile(res, BAND_LO));
-      mid.push(quantile(res, 0.5));
-      hi.push(quantile(res, BAND_HI));
+      cuantilesBajos.push(quantile(residuos, BAND_LO));
+      cuantilesMedianos.push(quantile(residuos, 0.5));
+      cuantilesAltos.push(quantile(residuos, BAND_HI));
     } else {
-      lo.push(NaN);
-      mid.push(NaN);
-      hi.push(NaN);
+      cuantilesBajos.push(NaN);
+      cuantilesMedianos.push(NaN);
+      cuantilesAltos.push(NaN);
     }
     // validación hacia delante: la banda de cada día se calcula solo con días anteriores
     const prior: number[] = []; // ordenado
     const priorOrder: number[] = []; // en orden de llegada, para olvidar lo más antiguo
-    let i = 0;
-    while (i < at.length) {
-      let j = i;
-      while (j < at.length && at[j].date === at[i].date) j++;
+    let indiceInicio = 0;
+    while (indiceInicio < at.length) {
+      let indiceFin = indiceInicio;
+      while (indiceFin < at.length && at[indiceFin].date === at[indiceInicio].date) indiceFin++;
       if (prior.length >= MIN_BAND_N) {
-        const a = quantile(prior, BAND_LO);
-        const b = quantile(prior, BAND_HI);
-        for (let k = i; k < j; k++) {
-          const e = at[k].truth - at[k].pred;
+        const limiteInferior = quantile(prior, BAND_LO);
+        const limiteSuperior = quantile(prior, BAND_HI);
+        for (let indiceRegistro = indiceInicio; indiceRegistro < indiceFin; indiceRegistro++) {
+          const residuo = at[indiceRegistro].truth - at[indiceRegistro].pred;
           tested++;
-          if (e >= a && e <= b) hits++;
+          if (residuo >= limiteInferior && residuo <= limiteSuperior) hits++;
         }
       }
-      for (let k = i; k < j; k++) {
-        const e = at[k].truth - at[k].pred;
-        priorOrder.push(e);
-        let p = 0;
-        let q = prior.length;
-        while (p < q) {
-          const m = (p + q) >> 1;
-          if (prior[m] < e) p = m + 1;
-          else q = m;
+      for (let indiceRegistro = indiceInicio; indiceRegistro < indiceFin; indiceRegistro++) {
+        const residuo = at[indiceRegistro].truth - at[indiceRegistro].pred;
+        priorOrder.push(residuo);
+        let izquierda = 0;
+        let derecha = prior.length;
+        while (izquierda < derecha) {
+          const medio = (izquierda + derecha) >> 1;
+          if (prior[medio] < residuo) izquierda = medio + 1;
+          else derecha = medio;
         }
-        prior.splice(p, 0, e);
+        prior.splice(izquierda, 0, residuo);
         if (priorOrder.length > BAND_KEEP) {
           const old = priorOrder.shift() as number;
-          let a = 0;
-          let b = prior.length;
-          while (a < b) {
-            const m = (a + b) >> 1;
-            if (prior[m] < old) a = m + 1;
-            else b = m;
+          let bajo = 0;
+          let alto = prior.length;
+          while (bajo < alto) {
+            const medio = (bajo + alto) >> 1;
+            if (prior[medio] < old) bajo = medio + 1;
+            else alto = medio;
           }
-          prior.splice(a, 1);
+          prior.splice(bajo, 1);
         }
       }
-      i = j;
+      indiceInicio = indiceFin;
     }
   }
   const i120 = GRID.indexOf(120);
-  const ready = Number.isFinite(lo[i120]);
-  const width120 = ready ? hi[i120] - lo[i120] : null;
+  const ready = Number.isFinite(cuantilesBajos[i120]);
+  const width120 = ready ? cuantilesAltos[i120] - cuantilesBajos[i120] : null;
   return {
     minutes: [...GRID],
-    lo,
-    mid,
-    hi,
-    n: nn,
+    lo: cuantilesBajos,
+    mid: cuantilesMedianos,
+    hi: cuantilesAltos,
+    n: cantidades,
     ready,
-    have: nn[i120],
+    have: cantidades[i120],
     needed: MIN_BAND_N,
     width120,
     wide: width120 !== null && width120 > BAND_WIDE,
@@ -340,20 +340,20 @@ export interface BandPoint {
   hi: number;
 }
 
-const clamp = (x: number): number => Math.max(PLAUS_MIN, Math.min(PLAUS_MAX, x));
+const clamp = (valor: number): number => Math.max(PLAUS_MIN, Math.min(PLAUS_MAX, valor));
 
 /** Banda de un episodio: la curva prevista desplazada por los cuantiles de error de cada instante. null si no hay banda fiable. */
-export function bandFor(model: BandModel | null, ep: Episode): BandPoint[] | null {
-  if (!model || !model.ready || ep.points.length < 2 || ep.confidence === 'baja') return null;
-  const last = ep.points[ep.points.length - 1].t;
-  const out: BandPoint[] = [{ t: ep.t0, lo: ep.g0, hi: ep.g0 }];
-  for (let i = 0; i < GRID.length; i++) {
-    if (!Number.isFinite(model.lo[i])) break; // solo tramos contiguos con datos suficientes
-    const t = ep.t0 + GRID[i];
-    if (t > last) break;
-    const p = predictedAt(ep, t);
-    if (p === null) break;
-    out.push({ t, lo: clamp(p + model.lo[i]), hi: clamp(p + model.hi[i]) });
+export function bandFor(model: BandModel | null, episodio: Episode): BandPoint[] | null {
+  if (!model || !model.ready || episodio.points.length < 2 || episodio.confidence === 'baja') return null;
+  const last = episodio.points[episodio.points.length - 1].t;
+  const out: BandPoint[] = [{ t: episodio.t0, lo: episodio.g0, hi: episodio.g0 }];
+  for (let indice = 0; indice < GRID.length; indice++) {
+    if (!Number.isFinite(model.lo[indice])) break; // solo tramos contiguos con datos suficientes
+    const instante = episodio.t0 + GRID[indice];
+    if (instante > last) break;
+    const valorPrevisto = predictedAt(episodio, instante);
+    if (valorPrevisto === null) break;
+    out.push({ t: instante, lo: clamp(valorPrevisto + model.lo[indice]), hi: clamp(valorPrevisto + model.hi[indice]) });
   }
   return out.length >= 3 ? out : null;
 }

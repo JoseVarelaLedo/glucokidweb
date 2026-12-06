@@ -1,7 +1,7 @@
 import { Injectable, effect, signal } from '@angular/core';
 
 export type LayoutMode = 'mobile' | 'desktop';
-const KEY = 'glucokid:layout';
+const CLAVE_VISTA = 'glucokid:layout';
 
 /** Vista móvil por defecto, con interruptor a vista de ordenador. */
 @Injectable({ providedIn: 'root' })
@@ -10,10 +10,10 @@ export class LayoutService {
 
   constructor() {
     effect(() => {
-      const m = this.mode();
-      document.documentElement.dataset['layout'] = m;
+      const modo = this.mode();
+      document.documentElement.dataset['layout'] = modo;
       try {
-        localStorage.setItem(KEY, m);
+        localStorage.setItem(CLAVE_VISTA, modo);
       } catch {
         /* sin almacenamiento: no pasa nada */
       }
@@ -21,12 +21,12 @@ export class LayoutService {
   }
 
   toggle(): void {
-    this.mode.update((m) => (m === 'mobile' ? 'desktop' : 'mobile'));
+    this.mode.update((modoActual) => (modoActual === 'mobile' ? 'desktop' : 'mobile'));
   }
 
   private load(): LayoutMode {
     try {
-      return localStorage.getItem(KEY) === 'desktop' ? 'desktop' : 'mobile';
+      return localStorage.getItem(CLAVE_VISTA) === 'desktop' ? 'desktop' : 'mobile';
     } catch {
       return 'mobile';
     }

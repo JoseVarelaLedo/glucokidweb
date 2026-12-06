@@ -1,13 +1,13 @@
 import { Component, ElementRef, OnDestroy, computed, effect, input, model, signal, viewChild } from '@angular/core';
 import { FOOD_GROUPS } from '../core/defaults';
 import { Food } from '../core/models';
-import { fmtNum } from '../core/util';
+import { formatearNumero } from '../core/util';
 
 let nextId = 0;
 const MAX_ROWS = 80;
 
-const norm = (s: string): string =>
-  s
+const norm = (texto: string): string =>
+  texto
     .toLowerCase()
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
@@ -32,10 +32,10 @@ type Row = { key: string; kind: 'group'; label: string } | { key: string; kind: 
         (change)="onNative($any($event.target).value)"
       >
         <option value="" [selected]="!nativeValue()">{{ placeholder() }}</option>
-        @for (g of nativeGroups(); track g.name) {
-          <optgroup [label]="g.name">
-            @for (f of g.foods; track f.id) {
-              <option [value]="strict() ? f.id : f.name" [selected]="nativeValue() === (strict() ? f.id : f.name)">{{ f.name }} · {{ hint(f) }}</option>
+        @for (grupo of nativeGroups(); track grupo.name) {
+          <optgroup [label]="grupo.name">
+            @for (alimento of grupo.foods; track alimento.id) {
+              <option [value]="strict() ? alimento.id : alimento.name" [selected]="nativeValue() === (strict() ? alimento.id : alimento.name)">{{ alimento.name }} · {{ hint(alimento) }}</option>
             }
           </optgroup>
         }
@@ -78,33 +78,33 @@ type Row = { key: string; kind: 'group'; label: string } | { key: string; kind: 
       (keydown)="onKey($event)"
       (blur)="onBlur()"
     />
-    @if (isOpen() && pos(); as p) {
+    @if (isOpen() && pos(); as posicion) {
       <ul
         class="fp-list"
         role="listbox"
         [attr.id]="uid + '-list'"
-        [style.left.px]="p.left"
-        [style.width.px]="p.width"
-        [style.top.px]="p.top"
-        [style.bottom.px]="p.bottom"
-        [style.max-height.px]="p.maxH"
+        [style.left.px]="posicion.left"
+        [style.width.px]="posicion.width"
+        [style.top.px]="posicion.top"
+        [style.bottom.px]="posicion.bottom"
+        [style.max-height.px]="posicion.maxH"
       >
-        @for (r of rows(); track r.key) {
-          @if (r.kind === 'group') {
-            <li class="fp-group" role="presentation">{{ r.label }}</li>
+        @for (fila of rows(); track fila.key) {
+          @if (fila.kind === 'group') {
+            <li class="fp-group" role="presentation">{{ fila.label }}</li>
           } @else {
             <li
               role="option"
               class="fp-opt"
-              [attr.id]="uid + '-o' + r.idx"
-              [class.active]="r.idx === active()"
-              [class.selected]="isSelected(r.food)"
-              [attr.aria-selected]="isSelected(r.food)"
-              (pointerdown)="pick(r.food, $event)"
-              (mousemove)="active.set(r.idx)"
+              [attr.id]="uid + '-o' + fila.idx"
+              [class.active]="fila.idx === active()"
+              [class.selected]="isSelected(fila.food)"
+              [attr.aria-selected]="isSelected(fila.food)"
+              (pointerdown)="pick(fila.food, $event)"
+              (mousemove)="active.set(fila.idx)"
             >
-              <span class="fp-name">{{ r.food.name }}</span>
-              <small>{{ hint(r.food) }}</small>
+              <span class="fp-name">{{ fila.food.name }}</span>
+              <small>{{ hint(fila.food) }}</small>
             </li>
           }
         }
@@ -199,7 +199,7 @@ export class FoodPicker implements OnDestroy {
   protected readonly uid = `fp${nextId++}`;
   private readonly boxRef = viewChild<ElementRef<HTMLInputElement>>('box');
   private readonly otherRef = viewChild<ElementRef<HTMLInputElement>>('other');
-  private get box(): { nativeElement: HTMLInputElement } {
+  private get campoTexto(): { nativeElement: HTMLInputElement } {
     return this.boxRef() ?? { nativeElement: document.createElement('input') };
   }
 
@@ -215,37 +215,37 @@ export class FoodPicker implements OnDestroy {
   protected readonly isOther = computed(() => {
     if (this.strict()) return false;
     if (this.forcedOther()) return true;
-    const v = this.value().trim();
-    return v !== '' && !this.foods().some((f) => norm(f.name) === norm(v));
+    const valor = this.value().trim();
+    return valor !== '' && !this.foods().some((alimento) => norm(alimento.name) === norm(valor));
   });
   protected readonly nativeValue = computed(() => {
     if (this.isOther()) return '__other';
-    const v = this.value();
-    if (this.strict()) return this.foods().some((f) => f.id === v) ? v : '';
-    return this.foods().find((f) => norm(f.name) === norm(v))?.name ?? '';
+    const valor = this.value();
+    if (this.strict()) return this.foods().some((alimento) => alimento.id === valor) ? valor : '';
+    return this.foods().find((alimento) => norm(alimento.name) === norm(valor))?.name ?? '';
   });
   protected readonly nativeGroups = computed(() => {
     const by = new Map<string, Food[]>();
-    for (const f of this.foods()) by.set(f.group, [...(by.get(f.group) ?? []), f]);
+    for (const alimento of this.foods()) by.set(alimento.group, [...(by.get(alimento.group) ?? []), alimento]);
     return [...by.entries()]
-      .sort((a, b) => this.groupOrder(a[0]) - this.groupOrder(b[0]))
-      .map(([name, foods]) => ({ name, foods: [...foods].sort((a, b) => a.name.localeCompare(b.name, 'es')) }));
+      .sort((primero, segundo) => this.groupOrder(primero[0]) - this.groupOrder(segundo[0]))
+      .map(([name, foods]) => ({ name, foods: [...foods].sort((primero, segundo) => primero.name.localeCompare(segundo.name, 'es')) }));
   });
 
-  protected onNative(v: string): void {
-    if (v === '__other') {
+  protected onNative(valor: string): void {
+    if (valor === '__other') {
       this.forcedOther.set(true);
-      if (this.foods().some((f) => norm(f.name) === norm(this.value()))) this.value.set('');
+      if (this.foods().some((alimento) => norm(alimento.name) === norm(this.value()))) this.value.set('');
       queueMicrotask(() => this.otherRef()?.nativeElement.focus());
       return;
     }
     this.forcedOther.set(false);
-    this.value.set(v);
+    this.value.set(valor);
   }
 
-  protected onOther(v: string): void {
+  protected onOther(texto: string): void {
     this.forcedOther.set(true); // así el campo no desaparece si lo escrito coincide con un alimento
-    this.value.set(v);
+    this.value.set(texto);
   }
 
   protected readonly text = signal('');
@@ -254,25 +254,25 @@ export class FoodPicker implements OnDestroy {
   protected readonly active = signal(-1);
   protected readonly pos = signal<{ left: number; width: number; top: number | null; bottom: number | null; maxH: number } | null>(null);
 
-  private readonly groupOrder = (g: string) => {
-    const i = (FOOD_GROUPS as readonly string[]).indexOf(g);
-    return i < 0 ? 99 : i;
+  private readonly groupOrder = (grupo: string) => {
+    const indice = (FOOD_GROUPS as readonly string[]).indexOf(grupo);
+    return indice < 0 ? 99 : indice;
   };
 
   /** Alimentos que cumplen el filtro, ordenados (los que empiezan por lo escrito, primero). */
   private readonly matches = computed<Food[]>(() => {
-    const q = norm(this.filter());
+    const consulta = norm(this.filter());
     const all = this.foods();
-    if (!q) {
+    if (!consulta) {
       return [...all].sort(
-        (a, b) => this.groupOrder(a.group) - this.groupOrder(b.group) || a.name.localeCompare(b.name, 'es'),
+        (primero, segundo) => this.groupOrder(primero.group) - this.groupOrder(segundo.group) || primero.name.localeCompare(segundo.name, 'es'),
       );
     }
-    const hits = all.filter((f) => norm(f.name).includes(q));
-    return hits.sort((a, b) => {
-      const sa = norm(a.name).startsWith(q) ? 0 : 1;
-      const sb = norm(b.name).startsWith(q) ? 0 : 1;
-      return sa - sb || a.name.localeCompare(b.name, 'es');
+    const hits = all.filter((alimento) => norm(alimento.name).includes(consulta));
+    return hits.sort((primero, segundo) => {
+      const prioridadPrimero = norm(primero.name).startsWith(consulta) ? 0 : 1;
+      const prioridadSegundo = norm(segundo.name).startsWith(consulta) ? 0 : 1;
+      return prioridadPrimero - prioridadSegundo || primero.name.localeCompare(segundo.name, 'es');
     });
   });
 
@@ -285,12 +285,12 @@ export class FoodPicker implements OnDestroy {
     const grouped = !this.filter().trim();
     const out: Row[] = [];
     let last = '';
-    list.forEach((food, idx) => {
+    list.forEach((food, indice) => {
       if (grouped && food.group !== last) {
         last = food.group;
         out.push({ key: 'g:' + food.group, kind: 'group', label: food.group });
       }
-      out.push({ key: food.id, kind: 'food', food, idx });
+      out.push({ key: food.id, kind: 'food', food, idx: indice });
     });
     return out;
   });
@@ -300,9 +300,9 @@ export class FoodPicker implements OnDestroy {
   constructor() {
     // El texto que se ve sigue al valor (y al catálogo, por si carga después)
     effect(() => {
-      const v = this.value();
+      const valor = this.value();
       const foods = this.foods();
-      const next = this.strict() ? (foods.find((f) => f.id === v)?.name ?? '') : v;
+      const next = this.strict() ? (foods.find((alimento) => alimento.id === valor)?.name ?? '') : valor;
       if (next !== this.text()) this.text.set(next);
     });
   }
@@ -311,12 +311,12 @@ export class FoodPicker implements OnDestroy {
     this.detach();
   }
 
-  protected hint(f: Food): string {
-    return f.carbsPer100g > 0 ? `1 ración = ${fmtNum((this.gramsPerRation() * 100) / f.carbsPer100g, 0)} g` : 'sin hidratos';
+  protected hint(alimento: Food): string {
+    return alimento.carbsPer100g > 0 ? `1 ración = ${formatearNumero((this.gramsPerRation() * 100) / alimento.carbsPer100g, 0)} g` : 'sin hidratos';
   }
 
-  protected isSelected(f: Food): boolean {
-    return this.strict() ? this.value() === f.id : norm(this.value()) === norm(f.name);
+  protected isSelected(alimento: Food): boolean {
+    return this.strict() ? this.value() === alimento.id : norm(this.value()) === norm(alimento.name);
   }
 
   /* ------------------------- apertura y posición ------------------------- */
@@ -345,71 +345,71 @@ export class FoodPicker implements OnDestroy {
   }
 
   private firstActive(): number {
-    const sel = this.matches().slice(0, MAX_ROWS).findIndex((f) => this.isSelected(f));
-    return sel >= 0 ? sel : this.matches().length ? 0 : -1;
+    const indiceSeleccionado = this.matches().slice(0, MAX_ROWS).findIndex((alimento) => this.isSelected(alimento));
+    return indiceSeleccionado >= 0 ? indiceSeleccionado : this.matches().length ? 0 : -1;
   }
 
   /** Coloca la lista junto al campo: debajo si cabe y, si no, encima. */
   private place(): void {
     if (!this.isOpen()) return;
-    const r = this.box.nativeElement.getBoundingClientRect();
-    const vh = window.visualViewport?.height ?? window.innerHeight;
-    const below = vh - r.bottom - 12;
-    const above = r.top - 12;
+    const rectangulo = this.campoTexto.nativeElement.getBoundingClientRect();
+    const altoVisible = window.visualViewport?.height ?? window.innerHeight;
+    const below = altoVisible - rectangulo.bottom - 12;
+    const above = rectangulo.top - 12;
     const wanted = 300;
     // La lista puede ser más ancha que el campo (nombre + equivalencia), sin salirse de la pantalla
-    const vw = window.visualViewport?.width ?? window.innerWidth;
-    const width = Math.min(Math.max(r.width, 280), vw - 16);
-    const left = Math.max(8, Math.min(r.left, vw - width - 8));
+    const anchoVisible = window.visualViewport?.width ?? window.innerWidth;
+    const width = Math.min(Math.max(rectangulo.width, 280), anchoVisible - 16);
+    const left = Math.max(8, Math.min(rectangulo.left, anchoVisible - width - 8));
     if (below >= Math.min(wanted, 200) || below >= above) {
-      this.pos.set({ left, width, top: r.bottom + 4, bottom: null, maxH: Math.max(120, Math.min(wanted, below)) });
+      this.pos.set({ left, width, top: rectangulo.bottom + 4, bottom: null, maxH: Math.max(120, Math.min(wanted, below)) });
     } else {
-      this.pos.set({ left, width, top: null, bottom: window.innerHeight - r.top + 4, maxH: Math.max(120, Math.min(wanted, above)) });
+      this.pos.set({ left, width, top: null, bottom: window.innerHeight - rectangulo.top + 4, maxH: Math.max(120, Math.min(wanted, above)) });
     }
-    const el = this.box.nativeElement;
-    if (r.bottom < 0 || r.top > vh) el.blur(); // el campo salió de la pantalla al hacer scroll
+    const elementoCampo = this.campoTexto.nativeElement;
+    if (rectangulo.bottom < 0 || rectangulo.top > altoVisible) elementoCampo.blur(); // el campo salió de la pantalla al hacer scroll
   }
 
   /* ------------------------- eventos ------------------------- */
 
-  protected onInput(v: string): void {
-    this.text.set(v);
-    this.filter.set(v);
-    if (!this.strict()) this.value.set(v);
+  protected onInput(texto: string): void {
+    this.text.set(texto);
+    this.filter.set(texto);
+    if (!this.strict()) this.value.set(texto);
     if (!this.isOpen()) this.openList();
     this.active.set(this.matches().length ? 0 : -1);
     this.place();
   }
 
-  protected onKey(e: KeyboardEvent): void {
-    const n = this.count();
-    switch (e.key) {
+  protected onKey(evento: KeyboardEvent): void {
+    const cantidad = this.count();
+    switch (evento.key) {
       case 'ArrowDown':
       case 'ArrowUp': {
-        e.preventDefault();
+        evento.preventDefault();
         if (!this.isOpen()) {
           this.openList();
           return;
         }
-        if (!n) return;
-        const d = e.key === 'ArrowDown' ? 1 : -1;
-        this.active.set((this.active() + d + n) % n);
+        if (!cantidad) return;
+        const sentido = evento.key === 'ArrowDown' ? 1 : -1;
+        this.active.set((this.active() + sentido + cantidad) % cantidad);
         queueMicrotask(() =>
           document.getElementById(`${this.uid}-o${this.active()}`)?.scrollIntoView({ block: 'nearest' }),
         );
         return;
       }
       case 'Enter': {
-        const f = this.matches()[this.active()];
-        if (this.isOpen() && f) {
-          e.preventDefault();
-          this.choose(f);
+        const alimento = this.matches()[this.active()];
+        if (this.isOpen() && alimento) {
+          evento.preventDefault();
+          this.choose(alimento);
         }
         return;
       }
       case 'Escape':
         if (this.isOpen()) {
-          e.preventDefault();
+          evento.preventDefault();
           this.closeList();
         }
         return;
@@ -424,19 +424,19 @@ export class FoodPicker implements OnDestroy {
     if (this.strict()) {
       // en modo estricto el campo solo puede mostrar un alimento del catálogo (o estar vacío)
       if (!this.text().trim()) this.value.set('');
-      else this.text.set(this.foods().find((f) => f.id === this.value())?.name ?? '');
+      else this.text.set(this.foods().find((alimento) => alimento.id === this.value())?.name ?? '');
     }
   }
 
-  protected pick(f: Food, ev: Event): void {
-    ev.preventDefault(); // mantiene el foco: así no se cierra la lista antes de elegir
-    this.choose(f);
-    this.box.nativeElement.blur();
+  protected pick(alimento: Food, evento: Event): void {
+    evento.preventDefault(); // mantiene el foco: así no se cierra la lista antes de elegir
+    this.choose(alimento);
+    this.campoTexto.nativeElement.blur();
   }
 
-  private choose(f: Food): void {
-    this.text.set(f.name);
-    this.value.set(this.strict() ? f.id : f.name);
+  private choose(alimento: Food): void {
+    this.text.set(alimento.name);
+    this.value.set(this.strict() ? alimento.id : alimento.name);
     this.closeList();
   }
 }

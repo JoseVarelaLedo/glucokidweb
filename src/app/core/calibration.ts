@@ -1,7 +1,7 @@
-import { analyzeDay, toMin } from './predict';
+import { analyzeDay, horaAMinutos } from './predict';
 import { Arrow, DayRecord, Food, Settings } from './models';
 import { seriesPoints } from './libre-import';
-import { strToDate } from './util';
+import { textoAFecha } from './util';
 
 /**
  * Fiabilidad del monitor frente a las glucemias capilares.
@@ -77,23 +77,23 @@ export interface Pair extends Context {
 
 /* ---------------- sensor ---------------- */
 
-export function daysBetween(a: string, b: string): number {
-  return Math.round((strToDate(b).getTime() - strToDate(a).getTime()) / 86400000);
+export function daysBetween(fechaInicio: string, fechaFin: string): number {
+  return Math.round((textoAFecha(fechaFin).getTime() - textoAFecha(fechaInicio).getTime()) / 86400000);
 }
 
 /** Día de vida del sensor en una fecha (1 = día del cambio), o null si no se conoce. */
 export function sensorDayOf(date: string, changes: readonly string[] | undefined): number | null {
   let last: string | null = null;
-  for (const c of changes ?? []) if (c <= date && (last === null || c > last)) last = c;
+  for (const fechaCambio of changes ?? []) if (fechaCambio <= date && (last === null || fechaCambio > last)) last = fechaCambio;
   if (last === null) return null;
-  const d = daysBetween(last, date) + 1;
-  return d <= MAX_SENSOR_DAYS ? d : null;
+  const diaDeSensor = daysBetween(last, date) + 1;
+  return diaDeSensor <= MAX_SENSOR_DAYS ? diaDeSensor : null;
 }
 
 export const bandOf = (day: number | null): SensorBand => (day === null ? 'sin' : day <= 2 ? 'inicio' : day <= 9 ? 'medio' : 'final');
 export const zoneOf = (monitor: number): Zone => (monitor < 80 ? 'baja' : monitor <= 180 ? 'rango' : 'alta');
-export const arrowGroupOf = (a: Arrow | null | undefined): ArrowGroup =>
-  !a ? 'sin' : a === 'flat' ? 'estable' : a === 'up' || a === 'upRight' ? 'sube' : 'baja';
+export const arrowGroupOf = (flecha: Arrow | null | undefined): ArrowGroup =>
+  !flecha ? 'sin' : flecha === 'flat' ? 'estable' : flecha === 'up' || flecha === 'upRight' ? 'sube' : 'baja';
 
 export function contextOf(value: number, arrow: Arrow | null | undefined, date: string, sensors: readonly string[] | undefined): Context {
   return { zone: zoneOf(value), arrow: arrowGroupOf(arrow), band: bandOf(sensorDayOf(date, sensors)) };
@@ -101,19 +101,19 @@ export function contextOf(value: number, arrow: Arrow | null | undefined, date: 
 
 /* ---------------- estadística robusta ---------------- */
 
-export function median(xs: number[]): number {
-  if (!xs.length) return NaN;
-  const s = [...xs].sort((a, b) => a - b);
-  const m = s.length >> 1;
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+export function median(valores: number[]): number {
+  if (!valores.length) return NaN;
+  const ordenados = [...valores].sort((primero, segundo) => primero - segundo);
+  const mitad = ordenados.length >> 1;
+  return ordenados.length % 2 ? ordenados[mitad] : (ordenados[mitad - 1] + ordenados[mitad]) / 2;
 }
 /** Desviación típica robusta (MAD escalada). */
-export function robustSd(xs: number[]): number {
-  if (xs.length < 2) return 0;
-  const m = median(xs);
-  return 1.4826 * median(xs.map((x) => Math.abs(x - m)));
+export function robustSd(valores: number[]): number {
+  if (valores.length < 2) return 0;
+  const mediana = median(valores);
+  return 1.4826 * median(valores.map((valor) => Math.abs(valor - mediana)));
 }
-const mean = (xs: number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
+const mean = (valores: number[]): number => (valores.length ? valores.reduce((acumulado, elemento) => acumulado + elemento, 0) / valores.length : NaN);
 
 /* ---------------- pares ---------------- */
 
@@ -123,31 +123,31 @@ interface Pt {
   arrow: Arrow | null;
 }
 
-function dayPoints(d: DayRecord): { mon: Pt[]; cap: Pt[] } {
-  const mon: Pt[] = [];
-  const cap: Pt[] = [];
-  const add = (list: Pt[], time: string | null | undefined, v: number | null | undefined, arrow: Arrow | null | undefined) => {
-    const t = toMin(time);
-    if (t !== null && typeof v === 'number' && Number.isFinite(v) && v > 0) list.push({ t, v, arrow: arrow ?? null });
+function dayPoints(dia: DayRecord): { mon: Pt[]; cap: Pt[] } {
+  const lecturasMonitor: Pt[] = [];
+  const lecturasCapilar: Pt[] = [];
+  const add = (list: Pt[], time: string | null | undefined, valor: number | null | undefined, arrow: Arrow | null | undefined) => {
+    const minutoDelDia = horaAMinutos(time);
+    if (minutoDelDia !== null && typeof valor === 'number' && Number.isFinite(valor) && valor > 0) list.push({ t: minutoDelDia, v: valor, arrow: arrow ?? null });
   };
-  for (const m of d.meals ?? []) {
-    add(mon, m.before?.time, m.before?.value, m.before?.arrow);
-    add(mon, m.after?.time, m.after?.value, m.after?.arrow);
+  for (const comida of dia.meals ?? []) {
+    add(lecturasMonitor, comida.before?.time, comida.before?.value, comida.before?.arrow);
+    add(lecturasMonitor, comida.after?.time, comida.after?.value, comida.after?.arrow);
   }
-  for (const x of d.extras ?? []) add(x.source === 'capilar' ? cap : mon, x.time, x.value, x.arrow);
-  for (const a of d.activities ?? []) {
-    add(mon, a.start, a.before?.value, a.before?.arrow);
-    add(mon, a.end, a.after?.value, a.after?.arrow);
+  for (const extra of dia.extras ?? []) add(extra.source === 'capilar' ? lecturasCapilar : lecturasMonitor, extra.time, extra.value, extra.arrow);
+  for (const actividad of dia.activities ?? []) {
+    add(lecturasMonitor, actividad.start, actividad.before?.value, actividad.before?.arrow);
+    add(lecturasMonitor, actividad.end, actividad.after?.value, actividad.after?.arrow);
   }
-  return { mon, cap };
+  return { mon: lecturasMonitor, cap: lecturasCapilar };
 }
 
 /** Umbrales de tendencia (mg/dL por minuto) con los que los sensores Libre dibujan las flechas. */
-function arrowFromRate(r: number): Arrow {
-  if (r > 2) return 'up';
-  if (r > 1) return 'upRight';
-  if (r >= -1) return 'flat';
-  if (r >= -2) return 'downRight';
+function arrowFromRate(pendiente: number): Arrow {
+  if (pendiente > 2) return 'up';
+  if (pendiente > 1) return 'upRight';
+  if (pendiente >= -1) return 'flat';
+  if (pendiente >= -2) return 'downRight';
   return 'down';
 }
 
@@ -155,130 +155,130 @@ function arrowFromRate(r: number): Arrow {
  * Valor de la serie continua del sensor en el minuto t. Si hay lectura antes y después a no más de PAIR_MAX_GAP_MIN minutos, se interpola
  * entre ellas; si no, vale la más cercana dentro de ese margen. null si el sensor no tenía datos en esa ventana.
  */
-export function sensorAt(series: ReadonlyArray<{ t: number; g: number }>, t: number): { v: number; gap: number } | null {
+export function sensorAt(series: ReadonlyArray<{ t: number; g: number }>, minutoDelDia: number): { v: number; gap: number } | null {
   if (!series.length) return null;
-  let lo = 0;
-  let hi = series.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (series[mid].t < t) lo = mid + 1;
-    else hi = mid;
+  let indiceInferior = 0;
+  let indiceSuperior = series.length;
+  while (indiceInferior < indiceSuperior) {
+    const indiceMedio = (indiceInferior + indiceSuperior) >> 1;
+    if (series[indiceMedio].t < minutoDelDia) indiceInferior = indiceMedio + 1;
+    else indiceSuperior = indiceMedio;
   }
-  const after = series[lo]; // primera con t >= t
-  const before = lo > 0 ? series[lo - 1] : undefined;
-  const dA = after ? after.t - t : Infinity;
-  const dB = before ? t - before.t : Infinity;
-  if (after && dA === 0) return { v: after.g, gap: 0 };
-  if (before && after && dA <= PAIR_MAX_GAP_MIN && dB <= PAIR_MAX_GAP_MIN) {
-    const f = (t - before.t) / (after.t - before.t);
-    return { v: before.g + (after.g - before.g) * f, gap: Math.min(dA, dB) };
+  const after = series[indiceInferior]; // primera con t >= t
+  const before = indiceInferior > 0 ? series[indiceInferior - 1] : undefined;
+  const distanciaPosterior = after ? after.t - minutoDelDia : Infinity;
+  const distanciaAnterior = before ? minutoDelDia - before.t : Infinity;
+  if (after && distanciaPosterior === 0) return { v: after.g, gap: 0 };
+  if (before && after && distanciaPosterior <= PAIR_MAX_GAP_MIN && distanciaAnterior <= PAIR_MAX_GAP_MIN) {
+    const fraccion = (minutoDelDia - before.t) / (after.t - before.t);
+    return { v: before.g + (after.g - before.g) * fraccion, gap: Math.min(distanciaPosterior, distanciaAnterior) };
   }
-  const near = dA <= dB ? after : before;
-  const d = Math.min(dA, dB);
-  return near && d <= PAIR_MAX_GAP_MIN ? { v: near.g, gap: d } : null;
+  const near = distanciaPosterior <= distanciaAnterior ? after : before;
+  const distancia = Math.min(distanciaPosterior, distanciaAnterior);
+  return near && distancia <= PAIR_MAX_GAP_MIN ? { v: near.g, gap: distancia } : null;
 }
 
 /** Flecha calculada con la pendiente de los 15 minutos anteriores (null si no hay lectura en esa ventana). */
-function sensorArrow(series: ReadonlyArray<{ t: number; g: number }>, t: number, now: number): Arrow | null {
-  const prev = sensorAt(series, t - 15);
-  return prev && prev.gap <= 5 ? arrowFromRate((now - prev.v) / 15) : null;
+function sensorArrow(series: ReadonlyArray<{ t: number; g: number }>, minutoDelDia: number, glucemiaActual: number): Arrow | null {
+  const glucosaHaceQuinceMin = sensorAt(series, minutoDelDia - 15);
+  return glucosaHaceQuinceMin && glucosaHaceQuinceMin.gap <= 5 ? arrowFromRate((glucemiaActual - glucosaHaceQuinceMin.v) / 15) : null;
 }
 
 /** Empareja cada capilar con la lectura del monitor más cercana (como mucho a PAIR_MAX_GAP_MIN minutos; cada una se usa una vez). */
 export function collectPairs(days: DayRecord[], sensors: readonly string[] | undefined): Pair[] {
   const out: Pair[] = [];
-  for (const d of days) {
-    const { mon, cap } = dayPoints(d);
-    const series = seriesPoints(d.sensor);
-    if (!cap.length || (!mon.length && !series.length)) continue;
+  for (const dia of days) {
+    const { mon: lecturasMonitor, cap: lecturasCapilar } = dayPoints(dia);
+    const series = seriesPoints(dia.sensor);
+    if (!lecturasCapilar.length || (!lecturasMonitor.length && !series.length)) continue;
     const used = new Set<number>();
     // primero los emparejamientos más cercanos
     const cands: Array<{ ci: number; mi: number; gap: number }> = [];
-    cap.forEach((c, ci) => mon.forEach((m, mi) => {
-      const gap = Math.abs(c.t - m.t);
-      if (gap <= PAIR_MAX_GAP_MIN) cands.push({ ci, mi, gap });
+    lecturasCapilar.forEach((capilar, indiceCapilar) => lecturasMonitor.forEach((lecturaMonitor, indiceMonitor) => {
+      const gap = Math.abs(capilar.t - lecturaMonitor.t);
+      if (gap <= PAIR_MAX_GAP_MIN) cands.push({ ci: indiceCapilar, mi: indiceMonitor, gap });
     }));
-    cands.sort((a, b) => a.gap - b.gap);
+    cands.sort((primero, segundo) => primero.gap - segundo.gap);
     const doneCap = new Set<number>();
-    for (const k of cands) {
-      if (doneCap.has(k.ci) || used.has(k.mi)) continue;
-      doneCap.add(k.ci);
-      used.add(k.mi);
-      const c = cap[k.ci];
-      const m = mon[k.mi];
-      const sd = sensorDayOf(d.date, sensors);
+    for (const candidato of cands) {
+      if (doneCap.has(candidato.ci) || used.has(candidato.mi)) continue;
+      doneCap.add(candidato.ci);
+      used.add(candidato.mi);
+      const capilar = lecturasCapilar[candidato.ci];
+      const lecturaMonitor = lecturasMonitor[candidato.mi];
+      const diaDeSensor = sensorDayOf(dia.date, sensors);
       out.push({
-        date: d.date,
-        t: c.t,
-        cap: c.v,
-        mon: m.v,
-        diff: m.v - c.v,
-        gap: k.gap,
-        arrowRaw: m.arrow,
-        sensorDay: sd,
-        zone: zoneOf(m.v),
-        arrow: arrowGroupOf(m.arrow),
-        band: bandOf(sd),
+        date: dia.date,
+        t: capilar.t,
+        cap: capilar.v,
+        mon: lecturaMonitor.v,
+        diff: lecturaMonitor.v - capilar.v,
+        gap: candidato.gap,
+        arrowRaw: lecturaMonitor.arrow,
+        sensorDay: diaDeSensor,
+        zone: zoneOf(lecturaMonitor.v),
+        arrow: arrowGroupOf(lecturaMonitor.arrow),
+        band: bandOf(diaDeSensor),
         src: 'manual',
       });
     }
     // Los capilares que no tienen lectura anotada del monitor cerca se emparejan con la serie continua importada del CSV.
-    cap.forEach((c, ci) => {
-      if (doneCap.has(ci) || !series.length) return;
-      const at = sensorAt(series, c.t);
+    lecturasCapilar.forEach((capilar, indiceCapilar) => {
+      if (doneCap.has(indiceCapilar) || !series.length) return;
+      const at = sensorAt(series, capilar.t);
       if (!at) return;
-      const v = Math.round(at.v);
-      const sd = sensorDayOf(d.date, sensors);
-      const arrow = sensorArrow(series, c.t, at.v);
+      const valorRedondeado = Math.round(at.v);
+      const diaDeSensor = sensorDayOf(dia.date, sensors);
+      const arrow = sensorArrow(series, capilar.t, at.v);
       out.push({
-        date: d.date,
-        t: c.t,
-        cap: c.v,
-        mon: v,
-        diff: v - c.v,
+        date: dia.date,
+        t: capilar.t,
+        cap: capilar.v,
+        mon: valorRedondeado,
+        diff: valorRedondeado - capilar.v,
         gap: at.gap,
         arrowRaw: arrow,
-        sensorDay: sd,
-        zone: zoneOf(v),
+        sensorDay: diaDeSensor,
+        zone: zoneOf(valorRedondeado),
         arrow: arrowGroupOf(arrow),
-        band: bandOf(sd),
+        band: bandOf(diaDeSensor),
         src: 'sensor',
       });
     });
   }
-  return out.sort((a, b) => a.date.localeCompare(b.date) || a.t - b.t);
+  return out.sort((primero, segundo) => primero.date.localeCompare(segundo.date) || primero.t - segundo.t);
 }
 
 /** Añade a cada par lo que el modelo predictivo esperaba en ese momento (solo para contrastar; no se usa para corregir). */
-export function attachPredictions(pairs: Pair[], days: DayRecord[], s: Settings, foods: Food[]): void {
-  const byDate = new Map(days.map((d) => [d.date, d]));
+export function attachPredictions(pairs: Pair[], days: DayRecord[], ajustes: Settings, foods: Food[]): void {
+  const byDate = new Map(days.map((dia) => [dia.date, dia]));
   const cache = new Map<string, ReturnType<typeof analyzeDay> | null>();
-  for (const p of pairs) {
-    let a = cache.get(p.date);
-    if (a === undefined) {
-      const d = byDate.get(p.date);
+  for (const par of pairs) {
+    let analisis = cache.get(par.date);
+    if (analisis === undefined) {
+      const dia = byDate.get(par.date);
       try {
-        a = d ? analyzeDay(d, s, foods) : null;
+        analisis = dia ? analyzeDay(dia, ajustes, foods) : null;
       } catch {
-        a = null;
+        analisis = null;
       }
-      cache.set(p.date, a);
+      cache.set(par.date, analisis);
     }
-    p.pred = null;
-    if (!a) continue;
-    for (const e of a.episodes) {
-      const pts = e.points;
-      if (pts.length < 2 || p.t < pts[0].t || p.t > pts[pts.length - 1].t) continue;
-      for (let i = 1; i < pts.length; i++) {
-        if (p.t <= pts[i].t) {
-          const a0 = pts[i - 1];
-          const a1 = pts[i];
-          const f = a1.t === a0.t ? 0 : (p.t - a0.t) / (a1.t - a0.t);
-          p.pred = a0.g + (a1.g - a0.g) * f;
+    par.pred = null;
+    if (!analisis) continue;
+    for (const episodio of analisis.episodes) {
+      const puntos = episodio.points;
+      if (puntos.length < 2 || par.t < puntos[0].t || par.t > puntos[puntos.length - 1].t) continue;
+      for (let indice = 1; indice < puntos.length; indice++) {
+        if (par.t <= puntos[indice].t) {
+          const puntoAnterior = puntos[indice - 1];
+          const puntoSiguiente = puntos[indice];
+          const fraccion = puntoSiguiente.t === puntoAnterior.t ? 0 : (par.t - puntoAnterior.t) / (puntoSiguiente.t - puntoAnterior.t);
+          par.pred = puntoAnterior.g + (puntoSiguiente.g - puntoAnterior.g) * fraccion;
           break;
         }
       }
-      if (p.pred !== null) break;
+      if (par.pred !== null) break;
     }
   }
 }
@@ -300,9 +300,9 @@ const ZONES: Zone[] = ['baja', 'rango', 'alta'];
 const ARROWS_G: ArrowGroup[] = ['estable', 'sube', 'baja', 'sin'];
 const BANDS: SensorBand[] = ['inicio', 'medio', 'final', 'sin'];
 
-const zeros = <K extends string>(keys: K[]): Record<K, number> => Object.fromEntries(keys.map((k) => [k, 0])) as Record<K, number>;
+const zeros = <K extends string>(keys: K[]): Record<K, number> => Object.fromEntries(keys.map((clave) => [clave, 0])) as Record<K, number>;
 
-export const biasFor = (f: Fit, c: Context): number => f.mu + f.zone[c.zone] + f.arrow[c.arrow] + f.band[c.band];
+export const biasFor = (ajuste: Fit, contexto: Context): number => ajuste.mu + ajuste.zone[contexto.zone] + ajuste.arrow[contexto.arrow] + ajuste.band[contexto.band];
 
 /**
  * Modelo aditivo: sesgo = general + efecto de la zona + efecto de la flecha + efecto del día de sensor.
@@ -310,36 +310,36 @@ export const biasFor = (f: Fit, c: Context): number => f.mu + f.zone[c.zone] + f
  * pocos pares casi no mueve la estimación. Las diferencias extremas se recortan para que un dato mal anotado no la tuerza.
  */
 export function fitBias(pairs: Pair[]): Fit {
-  const n = pairs.length;
-  const fit: Fit = { n, mu: 0, zone: zeros(ZONES), arrow: zeros(ARROWS_G), band: zeros(BANDS), sd: 0 };
-  if (!n) return fit;
-  const diffs = pairs.map((p) => p.diff);
-  const med = median(diffs);
+  const totalPares = pairs.length;
+  const fit: Fit = { n: totalPares, mu: 0, zone: zeros(ZONES), arrow: zeros(ARROWS_G), band: zeros(BANDS), sd: 0 };
+  if (!totalPares) return fit;
+  const diffs = pairs.map((par) => par.diff);
+  const mediana = median(diffs);
   const scale = Math.max(5, robustSd(diffs));
-  const y = diffs.map((d) => Math.min(med + 3 * scale, Math.max(med - 3 * scale, d)));
-  fit.mu = med;
+  const diferenciasRecortadas = diffs.map((diferencia) => Math.min(mediana + 3 * scale, Math.max(mediana - 3 * scale, diferencia)));
+  fit.mu = mediana;
   for (let it = 0; it < 15; it++) {
-    const upd = <K extends string>(eff: Record<K, number>, keys: K[], key: (p: Pair) => K): void => {
-      for (const k of keys) {
-        let sum = 0;
-        let cnt = 0;
-        pairs.forEach((p, i) => {
-          if (key(p) !== k) return;
-          sum += y[i] - fit.mu - biasOthers(p, eff);
-          cnt++;
+    const actualizarEfecto = <K extends string>(efectos: Record<K, number>, keys: K[], key: (par: Pair) => K): void => {
+      for (const clave of keys) {
+        let suma = 0;
+        let conteo = 0;
+        pairs.forEach((par, indice) => {
+          if (key(par) !== clave) return;
+          suma += diferenciasRecortadas[indice] - fit.mu - biasOthers(par, efectos);
+          conteo++;
         });
-        eff[k] = cnt ? sum / (cnt + SHRINK_K) : 0;
+        efectos[clave] = conteo ? suma / (conteo + SHRINK_K) : 0;
       }
     };
     // «otros» = suma de los efectos de los demás factores
-    const biasOthers = (p: Pair, self: Record<string, number>): number =>
-      (self === fit.zone ? 0 : fit.zone[p.zone]) + (self === fit.arrow ? 0 : fit.arrow[p.arrow]) + (self === fit.band ? 0 : fit.band[p.band]);
-    upd(fit.zone, ZONES, (p) => p.zone);
-    upd(fit.arrow, ARROWS_G, (p) => p.arrow);
-    upd(fit.band, BANDS, (p) => p.band);
-    fit.mu = mean(pairs.map((p, i) => y[i] - fit.zone[p.zone] - fit.arrow[p.arrow] - fit.band[p.band]));
+    const biasOthers = (par: Pair, self: Record<string, number>): number =>
+      (self === fit.zone ? 0 : fit.zone[par.zone]) + (self === fit.arrow ? 0 : fit.arrow[par.arrow]) + (self === fit.band ? 0 : fit.band[par.band]);
+    actualizarEfecto(fit.zone, ZONES, (par) => par.zone);
+    actualizarEfecto(fit.arrow, ARROWS_G, (par) => par.arrow);
+    actualizarEfecto(fit.band, BANDS, (par) => par.band);
+    fit.mu = mean(pairs.map((par, indice) => diferenciasRecortadas[indice] - fit.zone[par.zone] - fit.arrow[par.arrow] - fit.band[par.band]));
   }
-  fit.sd = robustSd(pairs.map((p) => p.diff - biasFor(fit, p)));
+  fit.sd = robustSd(pairs.map((par) => par.diff - biasFor(fit, par)));
   return fit;
 }
 
@@ -358,16 +358,16 @@ export function backtest(pairs: Pair[]): Backtest {
   const out: Backtest = { evaluated: 0, maeRaw: null, maeCorrected: null, improvement: null };
   if (pairs.length <= MIN_PAIRS) return out;
   const raw: number[] = [];
-  const cor: number[] = [];
-  for (let i = MIN_PAIRS; i < pairs.length; i++) {
-    const fit = fitBias(pairs.slice(0, i));
-    const p = pairs[i];
-    raw.push(Math.abs(p.diff));
-    cor.push(Math.abs(p.diff - biasFor(fit, p)));
+  const erroresCorregidos: number[] = [];
+  for (let indice = MIN_PAIRS; indice < pairs.length; indice++) {
+    const fit = fitBias(pairs.slice(0, indice));
+    const par = pairs[indice];
+    raw.push(Math.abs(par.diff));
+    erroresCorregidos.push(Math.abs(par.diff - biasFor(fit, par)));
   }
   out.evaluated = raw.length;
   out.maeRaw = mean(raw);
-  out.maeCorrected = mean(cor);
+  out.maeCorrected = mean(erroresCorregidos);
   out.improvement = out.maeRaw > 0 ? 1 - out.maeCorrected / out.maeRaw : 0;
   return out;
 }
@@ -385,17 +385,17 @@ export interface GroupRow {
   enough: boolean;
 }
 
-function rowOf(label: string, ps: Pair[]): GroupRow {
-  const n = ps.length;
-  if (!n) return { label, n, bias: null, ci: null, mae: null, enough: false };
-  const d = ps.map((p) => p.diff);
+function rowOf(label: string, pares: Pair[]): GroupRow {
+  const cantidad = pares.length;
+  if (!cantidad) return { label, n: cantidad, bias: null, ci: null, mae: null, enough: false };
+  const diferencias = pares.map((par) => par.diff);
   return {
     label,
-    n,
-    bias: median(d),
-    ci: n > 1 ? (1.96 * 1.2533 * robustSd(d)) / Math.sqrt(n) : null,
-    mae: mean(d.map(Math.abs)),
-    enough: n >= MIN_GROUP,
+    n: cantidad,
+    bias: median(diferencias),
+    ci: cantidad > 1 ? (1.96 * 1.2533 * robustSd(diferencias)) / Math.sqrt(cantidad) : null,
+    mae: mean(diferencias.map(Math.abs)),
+    enough: cantidad >= MIN_GROUP,
   };
 }
 
@@ -420,37 +420,37 @@ export interface Calibration {
 }
 
 export function buildCalibration(pairs: Pair[]): Calibration {
-  const n = pairs.length;
+  const totalPares = pairs.length;
   const fit = fitBias(pairs);
   const test = backtest(pairs);
   let status: Status;
-  if (n < MIN_PAIRS) status = 'recopilando';
-  else if (n < MIN_RELIABLE || test.evaluated < MIN_BACKTEST) status = 'aprendiendo';
+  if (totalPares < MIN_PAIRS) status = 'recopilando';
+  else if (totalPares < MIN_RELIABLE || test.evaluated < MIN_BACKTEST) status = 'aprendiendo';
   else status = (test.improvement ?? 0) >= MIN_IMPROVEMENT ? 'fiable' : 'sin-mejora';
 
-  const within = pairs.filter((p) => Math.abs(p.diff) <= (p.cap < 100 ? 15 : 0.15 * p.cap)).length;
-  const lowCap = pairs.filter((p) => p.cap < 70);
-  const withPred = pairs.filter((p) => typeof p.pred === 'number');
+  const within = pairs.filter((par) => Math.abs(par.diff) <= (par.cap < 100 ? 15 : 0.15 * par.cap)).length;
+  const lowCap = pairs.filter((par) => par.cap < 70);
+  const withPred = pairs.filter((par) => typeof par.pred === 'number');
   return {
     pairs,
-    n,
+    n: totalPares,
     status,
     fit,
     test,
     overall: rowOf('Todos', pairs),
-    byZone: ZONES.map((z) => rowOf(ZONE_LABEL[z], pairs.filter((p) => p.zone === z))),
-    byArrow: ARROWS_G.map((a) => rowOf(ARROW_LABEL[a], pairs.filter((p) => p.arrow === a))),
-    byBand: BANDS.map((b) => rowOf(BAND_LABEL[b], pairs.filter((p) => p.band === b))),
-    within15: n ? (within / n) * 100 : null,
+    byZone: ZONES.map((zona) => rowOf(ZONE_LABEL[zona], pairs.filter((par) => par.zone === zona))),
+    byArrow: ARROWS_G.map((grupoFlecha) => rowOf(ARROW_LABEL[grupoFlecha], pairs.filter((par) => par.arrow === grupoFlecha))),
+    byBand: BANDS.map((banda) => rowOf(BAND_LABEL[banda], pairs.filter((par) => par.band === banda))),
+    within15: totalPares ? (within / totalPares) * 100 : null,
     hypo: {
       n: lowCap.length,
-      detected: lowCap.filter((p) => p.mon < 70).length,
-      falseAlarms: pairs.filter((p) => p.mon < 70 && p.cap >= 70).length,
+      detected: lowCap.filter((par) => par.mon < 70).length,
+      falseAlarms: pairs.filter((par) => par.mon < 70 && par.cap >= 70).length,
     },
     model: {
       n: withPred.length,
-      maeModelVsCap: withPred.length ? mean(withPred.map((p) => Math.abs((p.pred as number) - p.cap))) : null,
-      maeMonVsCap: withPred.length ? mean(withPred.map((p) => Math.abs(p.diff))) : null,
+      maeModelVsCap: withPred.length ? mean(withPred.map((par) => Math.abs((par.pred as number) - par.cap))) : null,
+      maeMonVsCap: withPred.length ? mean(withPred.map((par) => Math.abs(par.diff))) : null,
     },
   };
 }
@@ -467,25 +467,25 @@ export interface Hint {
  * Aviso para una lectura del MONITOR. Solo existe cuando el aprendizaje está validado (estado «fiable»);
  * antes de eso devuelve null para no inducir a error.
  */
-export function hintFor(cal: Calibration | null, value: number, arrow: Arrow | null | undefined, date: string, sensors: readonly string[] | undefined): Hint | null {
-  if (!cal || cal.status !== 'fiable' || !Number.isFinite(value) || value <= 0) return null;
-  const ctx = contextOf(value, arrow, date, sensors);
-  const bias = biasFor(cal.fit, ctx);
-  const spread = Math.max(8, 1.96 * cal.fit.sd);
-  const est = Math.round(value - bias);
-  const lo = Math.round(est - spread);
-  const hi = Math.round(est + spread);
-  const abs = Math.round(Math.abs(bias));
+export function hintFor(calibracion: Calibration | null, value: number, arrow: Arrow | null | undefined, date: string, sensors: readonly string[] | undefined): Hint | null {
+  if (!calibracion || calibracion.status !== 'fiable' || !Number.isFinite(value) || value <= 0) return null;
+  const contexto = contextOf(value, arrow, date, sensors);
+  const bias = biasFor(calibracion.fit, contexto);
+  const spread = Math.max(8, 1.96 * calibracion.fit.sd);
+  const estimacion = Math.round(value - bias);
+  const limiteInferior = Math.round(estimacion - spread);
+  const limiteSuperior = Math.round(estimacion + spread);
+  const sesgoAbsoluto = Math.round(Math.abs(bias));
   if (Math.abs(bias) < MIN_RELEVANT_DIFF) {
     // sin sesgo apreciable: avisar solo si la dispersión habitual cruza el límite de hipoglucemia
-    if (value >= 70 && value <= 110 && lo < 70) {
-      return { level: 'cuidado', text: `En condiciones parecidas el capilar puede salir hasta ${lo} mg/dL. Confirma con capilar.` };
+    if (value >= 70 && value <= 110 && limiteInferior < 70) {
+      return { level: 'cuidado', text: `En condiciones parecidas el capilar puede salir hasta ${limiteInferior} mg/dL. Confirma con capilar.` };
     }
     return { level: 'ok', text: 'En condiciones parecidas, el monitor suele coincidir con el capilar.' };
   }
-  const dir = bias > 0 ? 'de más' : 'de menos';
-  const base = `En condiciones parecidas el monitor suele marcar unos ${abs} mg/dL ${dir}. Estimación orientativa: ${est} mg/dL (habitual entre ${lo} y ${hi}).`;
-  if (value >= 70 && est - spread < 70 && value <= 130) {
+  const direccion = bias > 0 ? 'de más' : 'de menos';
+  const base = `En condiciones parecidas el monitor suele marcar unos ${sesgoAbsoluto} mg/dL ${direccion}. Estimación orientativa: ${estimacion} mg/dL (habitual entre ${limiteInferior} y ${limiteSuperior}).`;
+  if (value >= 70 && estimacion - spread < 70 && value <= 130) {
     return { level: 'cuidado', text: `${base} Podría estar más baja de lo que marca: confirma con capilar.` };
   }
   return { level: 'info', text: `${base} Confirma con capilar si vas a decidir una dosis.` };

@@ -6,14 +6,14 @@ import { PushService } from '../../core/push.service';
 import { AutoSave } from '../../core/autosave';
 import { DataService } from '../../core/data.service';
 import { InjectionDef, RationPlan, Settings } from '../../core/models';
-import { fmtNum, round, uid } from '../../core/util';
+import { formatearNumero, round, uid } from '../../core/util';
 import { makeDefaultModel, planTotal } from '../../core/defaults';
-import { ISF_RULE, SLOTS, fitKey, planCarbs, sensitivityFactor } from '../../core/predict';
+import { REGLA_FACTOR_SENSIBILIDAD, SLOTS, fitKey, planCarbs, sensitivityFactor } from '../../core/predict';
 import { ResidualAiService } from '../../core/residual-ai.service';
 import { AI_MIN_GAIN, MAX_CORR } from '../../core/residual-ai';
 import { CalibrationService } from '../../core/calibration.service';
 import { OBS_DAYS, OBS_MAX_PRE, OBS_MIN, observedRatios } from '../../core/ratio-observed';
-import { addDays, todayStr } from '../../core/util';
+import { addDays, fechaDeHoy } from '../../core/util';
 
 @Component({
   selector: 'app-ajustes',
@@ -25,9 +25,9 @@ export class Ajustes implements DoCheck, OnDestroy {
   protected readonly auth = inject(AuthService);
   protected readonly alerts = inject(AlertsService);
   protected readonly push = inject(PushService);
-  protected readonly fmt = fmtNum;
+  protected readonly formatearNumero = formatearNumero;
   private readonly calib = inject(CalibrationService);
-  protected readonly ai = inject(ResidualAiService);
+  protected readonly asistenteIa = inject(ResidualAiService);
   protected readonly slots = SLOTS;
   protected readonly aiMaxCorr = MAX_CORR;
   protected readonly aiMinGain = Math.round(AI_MIN_GAIN * 100);
@@ -36,21 +36,21 @@ export class Ajustes implements DoCheck, OnDestroy {
   protected readonly obsMaxPre = OBS_MAX_PRE;
   /** Relación unidades/ración que se ha puesto de verdad según lo anotado (solo informativa). */
   protected readonly observed = computed(() => {
-    const to = todayStr();
+    const to = fechaDeHoy();
     return observedRatios(this.calib.history(), addDays(to, -(OBS_DAYS - 1)), to, this.data.foods(), this.data.settings().injections);
   });
   /** Ajuste del modelo de previsión con las curvas del sensor (solo informativo). */
   protected readonly fit = computed(() => {
-    const f = this.calib.fit();
-    return f.key === fitKey(this.data.settings()) ? f : null;
+    const ajusteModelo = this.calib.fit();
+    return ajusteModelo.key === fitKey(this.data.settings()) ? ajusteModelo : null;
   });
-  protected readonly isfMsg = signal('');
+  protected readonly mensajeFactorSensibilidad = signal('');
   protected readonly backupBusy = signal(false);
   protected readonly backupMsg = signal('');
 
   private readonly auto = new AutoSave<Settings>(
     () => (this.valid() ? this.data.settings() : null),
-    (s) => this.data.saveSettings(s),
+    (ajustes) => this.data.saveSettings(ajustes),
   );
 
   constructor() {
@@ -68,99 +68,99 @@ export class Ajustes implements DoCheck, OnDestroy {
 
   /** Solo se guarda cuando la configuración es coherente. */
   protected valid(): boolean {
-    const s = this.data.settings();
+    const ajustes = this.data.settings();
     return (
-      s.injections.length > 0 &&
-      s.injections.every((i) => i.name.trim().length > 0 && i.maxUnits > 0 && (i.defaultUnits == null || (i.defaultUnits >= 0 && i.defaultUnits <= i.maxUnits)) && planTotal(i.plan) <= 100) &&
-      s.gramsPerRation > 0 &&
-      s.unitsPerRation >= 0 &&
-      s.doseStep > 0
+      ajustes.injections.length > 0 &&
+      ajustes.injections.every((administracion) => administracion.name.trim().length > 0 && administracion.maxUnits > 0 && (administracion.defaultUnits == null || (administracion.defaultUnits >= 0 && administracion.defaultUnits <= administracion.maxUnits)) && planTotal(administracion.plan) <= 100) &&
+      ajustes.gramsPerRation > 0 &&
+      ajustes.unitsPerRation >= 0 &&
+      ajustes.doseStep > 0
     );
   }
 
   /** Opciones de "unidades por defecto": de 0 hasta el máximo, con el escalón configurado. */
-  protected defaultOptions(inj: InjectionDef): number[] {
+  protected defaultOptions(administracion: InjectionDef): number[] {
     const step = this.data.settings().doseStep || 0.5;
-    const max = Math.min(Math.max(inj.maxUnits || 0, 0), 100);
+    const max = Math.min(Math.max(administracion.maxUnits || 0, 0), 100);
     const out: number[] = [];
-    for (let i = 1; i <= Math.round(max / step); i++) out.push(round(i * step, 2));
-    const cur = inj.defaultUnits;
-    if (cur != null && cur > 0 && !out.includes(cur)) out.push(cur);
-    return out.sort((a, b) => a - b);
+    for (let indice = 1; indice <= Math.round(max / step); indice++) out.push(round(indice * step, 2));
+    const unidadesActuales = administracion.defaultUnits;
+    if (unidadesActuales != null && unidadesActuales > 0 && !out.includes(unidadesActuales)) out.push(unidadesActuales);
+    return out.sort((primero, segundo) => primero - segundo);
   }
 
   /** Opciones para las raciones previstas: de media en media, hasta 20. */
-  protected readonly planOptions = Array.from({ length: 40 }, (_, i) => (i + 1) * 0.5);
+  protected readonly planOptions = Array.from({ length: 40 }, (_, indice) => (indice + 1) * 0.5);
 
-  protected planValue(inj: InjectionDef, k: keyof RationPlan): number | null {
-    return inj.plan?.[k] ?? null;
+  protected planValue(administracion: InjectionDef, grupoRaciones: keyof RationPlan): number | null {
+    return administracion.plan?.[grupoRaciones] ?? null;
   }
 
-  protected setPlan(inj: InjectionDef, k: keyof RationPlan, v: number | null): void {
-    inj.plan = { ...(inj.plan ?? {}), [k]: v };
+  protected setPlan(administracion: InjectionDef, grupoRaciones: keyof RationPlan, raciones: number | null): void {
+    administracion.plan = { ...(administracion.plan ?? {}), [grupoRaciones]: raciones };
   }
 
   /** Raciones de hidratos previstas al día (harinas + fruta, sin verduras; solo comidas con insulina rápida) y gramos que suponen. */
   protected dayPlan(): { rations: number; grams: number } | null {
-    const s = this.data.settings();
-    const rations = s.injections.filter((i) => i.kind === 'rapida').reduce((acc, i) => acc + planCarbs(i.plan), 0);
-    return rations > 0 ? { rations, grams: rations * (s.gramsPerRation || 10) } : null;
+    const ajustes = this.data.settings();
+    const rations = ajustes.injections.filter((administracion) => administracion.kind === 'rapida').reduce((acumulado, pauta) => acumulado + planCarbs(pauta.plan), 0);
+    return rations > 0 ? { rations, grams: rations * (ajustes.gramsPerRation || 10) } : null;
   }
 
   protected carbReference(): number | null {
-    const s = this.data.settings();
-    return s.dailyCalories && s.dailyCalories > 0 && s.carbPercent ? (s.dailyCalories * (s.carbPercent / 100)) / 4 : null;
+    const ajustes = this.data.settings();
+    return ajustes.dailyCalories && ajustes.dailyCalories > 0 && ajustes.carbPercent ? (ajustes.dailyCalories * (ajustes.carbPercent / 100)) / 4 : null;
   }
 
   protected addInjection(): void {
     this.data.settings().injections.push({ id: uid(), name: 'Nueva administración', kind: 'rapida', maxUnits: 20, defaultUnits: null });
   }
 
-  protected removeInjection(i: number): void {
-    const s = this.data.settings();
-    if (s.injections.length <= 1) return;
-    if (confirm(`¿Quitar «${s.injections[i].name}»? Los días ya registrados conservan sus datos.`)) {
-      s.injections.splice(i, 1);
+  protected removeInjection(indice: number): void {
+    const ajustes = this.data.settings();
+    if (ajustes.injections.length <= 1) return;
+    if (confirm(`¿Quitar «${ajustes.injections[indice].name}»? Los días ya registrados conservan sus datos.`)) {
+      ajustes.injections.splice(indice, 1);
     }
   }
 
-  protected move(i: number, dir: -1 | 1): void {
+  protected move(indiceOrigen: number, direccion: -1 | 1): void {
     const list = this.data.settings().injections;
-    const j = i + dir;
-    if (j < 0 || j >= list.length) return;
-    [list[i], list[j]] = [list[j], list[i]];
+    const indiceDestino = indiceOrigen + direccion;
+    if (indiceDestino < 0 || indiceDestino >= list.length) return;
+    [list[indiceOrigen], list[indiceDestino]] = [list[indiceDestino], list[indiceOrigen]];
   }
 
   /* ---------- calorías ---------- */
 
   protected carbGramsPerDay(): number | null {
-    const s = this.data.settings();
-    if (!s.dailyCalories || s.dailyCalories <= 0 || !s.carbPercent) return null;
-    return (s.dailyCalories * (s.carbPercent / 100)) / 4; // 4 kcal por gramo de hidratos
+    const ajustes = this.data.settings();
+    if (!ajustes.dailyCalories || ajustes.dailyCalories <= 0 || !ajustes.carbPercent) return null;
+    return (ajustes.dailyCalories * (ajustes.carbPercent / 100)) / 4; // 4 kcal por gramo de hidratos
   }
 
   protected rationsPerDay(): number | null {
-    const g = this.carbGramsPerDay();
-    const gpr = this.data.settings().gramsPerRation;
-    return g === null || !gpr ? null : g / gpr;
+    const gramosHidratos = this.carbGramsPerDay();
+    const gramosPorRacion = this.data.settings().gramsPerRation;
+    return gramosHidratos === null || !gramosPorRacion ? null : gramosHidratos / gramosPorRacion;
   }
 
   /* ---------- factor de sensibilidad ---------- */
 
   protected totalDaily(): number {
-    const s = this.data.settings();
-    return (s.dailyRapid || 0) + (s.dailyLenta || 0);
+    const ajustes = this.data.settings();
+    return (ajustes.dailyRapid || 0) + (ajustes.dailyLenta || 0);
   }
 
-  protected calcIsf(): void {
-    const s = this.data.settings();
-    const r = sensitivityFactor(s.dailyRapid || 0, s.dailyLenta || 0);
-    if (!r) {
-      this.isfMsg.set('Introduce las unidades diarias de rápida y/o lenta para calcularlo.');
+  protected calcularFactorSensibilidad(): void {
+    const ajustes = this.data.settings();
+    const resultado = sensitivityFactor(ajustes.dailyRapid || 0, ajustes.dailyLenta || 0);
+    if (!resultado) {
+      this.mensajeFactorSensibilidad.set('Introduce las unidades diarias de rápida y/o lenta para calcularlo.');
       return;
     }
-    s.isf = r.isf;
-    this.isfMsg.set(`Factor de sensibilidad calculado y guardado: 1 U baja ≈ ${fmtNum(r.isf, 1)} mg/dL (${ISF_RULE} ÷ ${fmtNum(r.total, 1)} U al día).`);
+    ajustes.isf = resultado.isf;
+    this.mensajeFactorSensibilidad.set(`Factor de sensibilidad calculado y guardado: 1 U baja ≈ ${formatearNumero(resultado.isf, 1)} mg/dL (${REGLA_FACTOR_SENSIBILIDAD} ÷ ${formatearNumero(resultado.total, 1)} U al día).`);
   }
 
   /* ---------- modelo predictivo ---------- */
@@ -176,16 +176,16 @@ export class Ajustes implements DoCheck, OnDestroy {
     this.backupMsg.set('');
     try {
       const blob = await this.data.exportAll();
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `glucokid-copia-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      const enlace = document.createElement('a');
+      enlace.href = URL.createObjectURL(blob);
+      enlace.download = `glucokid-copia-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      setTimeout(() => URL.revokeObjectURL(enlace.href), 2000);
       this.backupMsg.set('Copia descargada. Guárdala en un lugar seguro (contiene datos de salud).');
-    } catch (e) {
-      this.backupMsg.set('No se ha podido generar la copia. ' + (e instanceof Error ? e.message : ''));
+    } catch (error) {
+      this.backupMsg.set('No se ha podido generar la copia. ' + (error instanceof Error ? error.message : ''));
     } finally {
       this.backupBusy.set(false);
     }
