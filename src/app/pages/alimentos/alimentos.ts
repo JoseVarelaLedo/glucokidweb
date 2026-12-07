@@ -4,12 +4,13 @@ import { AutoSave } from '../../core/autosave';
 import { DataService } from '../../core/data.service';
 import { FOOD_GROUPS } from '../../core/defaults';
 import { Food } from '../../core/models';
+import { FoodCalendar } from '../../shared/food-calendar';
 import { ImportPreview, MAX_FILE_BYTES, applyImport, foodsToJson, parseFoodsJson } from '../../core/foods-io';
 import { formatearNumero, round, fechaDeHoy, uid } from '../../core/util';
 
 @Component({
   selector: 'app-alimentos',
-  imports: [FormsModule],
+  imports: [FormsModule, FoodCalendar],
   templateUrl: './alimentos.html',
 })
 export class Alimentos implements DoCheck, OnDestroy {

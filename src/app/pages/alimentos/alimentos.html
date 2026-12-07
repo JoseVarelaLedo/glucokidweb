@@ -146,6 +146,8 @@
         <strong>{{ formatoNumero(rationsAtRef(alimento)) }}</strong> raciones en {{ refGrams() }} g.
       </p>
 
+      <app-food-calendar [food]="alimento" />
+
       <button type="button" class="btn danger" (click)="remove(alimento)">Eliminar alimento</button>
     </section>
   }

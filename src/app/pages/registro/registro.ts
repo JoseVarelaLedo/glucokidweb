@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, DoCheck, HostListener, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { AlertsService } from '../../core/alerts.service';
 import { AutoSave } from '../../core/autosave';
 import { DataService } from '../../core/data.service';
@@ -46,6 +47,7 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
   protected readonly layout = inject(LayoutService);
   private readonly alerts = inject(AlertsService);
   private readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
 
   protected readonly date = signal(fechaDeHoy());
   protected day: DayRecord | null = null;
@@ -97,7 +99,9 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
   private readonly valueSeen = new Set<string>();
 
   ngOnInit(): void {
-    void this.goTo(fechaDeHoy());
+    // al llegar desde otra pantalla (p. ej. el calendario de un alimento) se puede abrir un día concreto: /registro?fecha=AAAA-MM-DD
+    const fechaPedida = this.route.snapshot.queryParamMap.get('fecha');
+    void this.goTo(fechaPedida && /^\d{4}-\d{2}-\d{2}$/.test(fechaPedida) ? fechaPedida : fechaDeHoy());
   }
 
   ngDoCheck(): void {
