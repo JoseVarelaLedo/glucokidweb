@@ -178,6 +178,42 @@
       } @else {
         <p class="muted small">Con {{ ajusteModelo.episodes }} comidas con curva del sensor, los valores de Ajustes ya explican bien lo medido: la previsión no necesita corrección.</p>
       }
+      @if (ajusteModelo.exercise; as ejercicio) {
+        <h3 class="obs-title">Efecto del ejercicio en la previsión</h3>
+        @if (ejercicio.active) {
+          <p class="muted small">
+            Con {{ ejercicio.episodes }} comidas con ejercicio ({{ ejercicio.activities }} actividades distintas) la curva prevista incorpora que, por cada hora de actividad, la glucosa se mueve
+            {{ formatearNumero(ejercicio.durante, 0) }} mg/dL mientras se hace y otros {{ formatearNumero(ejercicio.despues, 0) }} mg/dL en las horas siguientes (error medio de {{ ejercicio.rmseBefore }} → {{ ejercicio.rmseAfter }} mg/dL).
+            Es una estimación aprendida de vuestras curvas: no cambia ningún cálculo de dosis y el efecto máximo sobre la curva está limitado a 90 mg/dL.
+          </p>
+          @if (tiposEjercicio().length) {
+            <table class="lines rep-table">
+              <caption class="sr-only">Efecto por tipo de actividad</caption>
+              <thead><tr><th scope="col">Actividad</th><th scope="col">Efecto respecto a la media</th><th scope="col">Comidas</th></tr></thead>
+              <tbody>
+                @for (tipo of tiposEjercicio(); track tipo.nombre) {
+                  <tr>
+                    <th scope="row">{{ tipo.nombre }}</th>
+                    @if (tipo.active) {
+                      <td>×{{ formatearNumero(tipo.escala, 2) }}</td>
+                    } @else {
+                      <td class="muted">se usa la media (pocos datos)</td>
+                    }
+                    <td>{{ tipo.episodes }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        } @else if (ejercicio.episodes < 6 || ejercicio.activities < 4 || ejercicio.points < 30) {
+          <p class="muted small">
+            Aún no se incorpora el ejercicio a la curva: hay {{ ejercicio.episodes }} comidas con ejercicio ({{ ejercicio.activities }} actividades distintas) y hacen falta 6 comidas y 4 actividades distintas, con curva del sensor.
+            Mientras tanto se avisa de que la previsión no lo incluye.
+          </p>
+        } @else {
+          <p class="muted small">Con {{ ejercicio.episodes }} comidas con ejercicio todavía no se ve un efecto claro que mejore la previsión, así que no se incorpora.</p>
+        }
+      }
     </div>
   }
   <div class="field">

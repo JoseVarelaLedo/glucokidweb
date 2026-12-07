@@ -1,5 +1,5 @@
 /**
- * Lectura del CSV que exporta el monitor (FreeStyle Libre / LibreView, en español o inglés).
+ * Lectura del CSV que exporta el sensor (FreeStyle Libre / LibreView, en español o inglés).
  *
  * Es cálculo puro, sin Angular. Solo se leen las columnas de glucosa, la marca de tiempo y el tipo de registro: la primera línea del
  * archivo («Generado por …») lleva el nombre del niño y se descarta sin leerla, así que nunca se guarda ni se muestra.
@@ -168,7 +168,7 @@ export function parseLibreCsv(text: string): LibreParse {
       break;
     }
   }
-  if (headerAt < 0) throw new LibreCsvError('No parece un archivo exportado del monitor: no se encuentra la columna con la fecha y hora.');
+  if (headerAt < 0) throw new LibreCsvError('No parece un archivo exportado del sensor: no se encuentra la columna con la fecha y hora.');
 
   // Quitamos las líneas anteriores a la cabecera sin analizarlas.
   let offset = 0;

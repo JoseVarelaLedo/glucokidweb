@@ -53,7 +53,7 @@ const ARROW_SYMBOL: Record<string, string> = { up: '↑', upRight: '↗', flat: 
     @for (extra of preExtras(); track extra.id) {
       <div class="card snap-extra">
         <strong>Medición de madrugada / antes del desayuno</strong>
-        <span class="muted small">{{ extra.source === 'capilar' ? 'Capilar' : 'Monitor' }}</span>
+        <span class="muted small">{{ extra.source === 'capilar' ? 'Capilar' : 'Sensor' }}</span>
         <div class="snap-reading-line"><ng-container *ngTemplateOutlet="rd; context: { $implicit: extra }" /></div>
         @if (extra.extraRations) {
           <p class="small">Raciones adicionales: <strong>{{ formatoNumero(extra.extraRations) }}</strong></p>
@@ -117,7 +117,7 @@ const ARROW_SYMBOL: Record<string, string> = { up: '↑', upRight: '↗', flat: 
         @for (extra of extrasFor(comida); track extra.id) {
           <div class="snap-extra">
             <strong>Medición post {{ comida.name.toLowerCase() }}</strong>
-            <span class="muted small">{{ extra.source === 'capilar' ? 'Capilar' : 'Monitor' }}</span>
+            <span class="muted small">{{ extra.source === 'capilar' ? 'Capilar' : 'Sensor' }}</span>
             <div class="snap-reading-line"><ng-container *ngTemplateOutlet="rd; context: { $implicit: extra }" /></div>
             @if (extra.extraRations) {
               <p class="small">Raciones adicionales: <strong>{{ formatoNumero(extra.extraRations) }}</strong></p>

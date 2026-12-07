@@ -60,7 +60,7 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
     { key: 'semana', label: 'Semana' },
     { key: 'mes', label: 'Mes' },
     { key: 'anio', label: 'Año' },
-    { key: 'monitor', label: 'Monitor' },
+    { key: 'monitor', label: 'Sensor' },
     { key: 'informe', label: 'Informe' },
   ];
   protected period(): Period {
@@ -68,7 +68,7 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
     return vistaActual === 'semana' || vistaActual === 'mes' || vistaActual === 'anio' ? vistaActual : 'semana';
   }
 
-  /** Día de vida del sensor del monitor en la fecha mostrada (si se anotó el cambio de sensor). */
+  /** Día de vida del sensor en la fecha mostrada (si se anotó el cambio de sensor). */
   protected sensorDay(): number | null {
     return sensorDayOf(this.date(), this.data.settings().sensors);
   }

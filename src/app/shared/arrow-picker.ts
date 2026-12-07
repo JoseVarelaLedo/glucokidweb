@@ -4,7 +4,7 @@ import { ARROWS, Arrow } from '../core/models';
 @Component({
   selector: 'app-arrow-picker',
   template: `
-    <div class="arrows" role="radiogroup" aria-label="Flecha del monitor">
+    <div class="arrows" role="radiogroup" aria-label="Flecha del sensor">
       @for (flecha of options; track flecha.key) {
         <button
           type="button"

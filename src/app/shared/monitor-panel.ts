@@ -21,7 +21,7 @@ const MARGENES_GRAFICO = { l: 40, r: 12, t: 12, b: 34 };
 
 const formatoConSigno = (valor: number | null, decimales = 0): string => (valor === null ? '—' : (valor > 0 ? '+' : valor < 0 ? '−' : '') + formatearNumero(Math.abs(valor), decimales));
 
-/** Fiabilidad del monitor frente a las glucemias capilares, y registro de los cambios de sensor. */
+/** Fiabilidad del sensor frente a las glucemias capilares, y registro de los cambios de sensor. */
 @Component({
   selector: 'app-monitor-panel',
   imports: [FormsModule],
@@ -35,9 +35,9 @@ const formatoConSigno = (valor: number | null, decimales = 0): string => (valor 
       <p class="center muted pad">Analizando los últimos {{ window }} días…</p>
     } @else if (calibracionActual(); as calibracion) {
       <section class="card mon-status" [class.ok]="calibracion.status === 'fiable'" [class.warn]="calibracion.status === 'sin-mejora'">
-        <h3>Fiabilidad del monitor</h3>
+        <h3>Fiabilidad del sensor</h3>
         <p class="evo-headline">{{ headline(calibracion) }}</p>
-        <div class="mon-progress" role="progressbar" [attr.aria-valuenow]="calibracion.n" aria-valuemin="0" [attr.aria-valuemax]="reliable" aria-label="Pares monitor–capilar reunidos">
+        <div class="mon-progress" role="progressbar" [attr.aria-valuenow]="calibracion.n" aria-valuemin="0" [attr.aria-valuemax]="reliable" aria-label="Pares sensor–capilar reunidos">
           <span [style.width.%]="progress(calibracion)"></span>
         </div>
         <p class="muted small">
@@ -46,7 +46,7 @@ const formatoConSigno = (valor: number | null, decimales = 0): string => (valor 
           (hacen falta {{ reliable }} para dar avisos fiables) · últimos {{ window }} días.
         </p>
         <p class="muted small">
-          Un <strong>par</strong> es un capilar con una lectura del monitor a menos de {{ gap }} minutos: la que anotaste a mano o, si no hay, la de la
+          Un <strong>par</strong> es un capilar con una lectura del sensor a menos de {{ gap }} minutos: la que anotaste a mano o, si no hay, la de la
           <strong>serie continua importada del CSV</strong> (se interpola entre las lecturas de antes y después del capilar, y la flecha se calcula con la pendiente de los
           15 minutos anteriores). Cuantos más pares, más fiable es lo aprendido: es preferible tardar meses a avisar con pocos datos. Los avisos solo aparecen en las
           lecturas cuando el aprendizaje se ha comprobado con datos que todavía no conocía.
@@ -55,12 +55,12 @@ const formatoConSigno = (valor: number | null, decimales = 0): string => (valor 
 
       <!-- Sensor -->
       <section class="card">
-        <h3>Sensor del monitor</h3>
+        <h3>Cambios de sensor</h3>
         <p>
           @if (currentDay(); as dia) {
             Hoy es el <strong>día {{ dia }}</strong> del sensor actual.
           } @else {
-            No hay un cambio de sensor reciente anotado. Anótalo para estudiar si el monitor se desvía más al principio o al final.
+            No hay un cambio de sensor reciente anotado. Anótalo para estudiar si el sensor se desvía más al principio o al final.
           }
         </p>
         <div class="mon-sensor-form">
@@ -88,7 +88,7 @@ const formatoConSigno = (valor: number | null, decimales = 0): string => (valor 
       @if (calibracion.n === 0) {
         <section class="card center pad">
           <p class="muted">
-            Todavía no hay pares. Registra una <strong>«Medición post…»</strong> de tipo <strong>capilar</strong> con la hora real y, o bien una lectura del monitor
+            Todavía no hay pares. Registra una <strong>«Medición post…»</strong> de tipo <strong>capilar</strong> con la hora real y, o bien una lectura del sensor
             en los {{ gap }} minutos de diferencia, o bien importa el CSV del sensor de esos días (en <em>Importar datos del sensor</em>): así cada capilar se empareja sola.
           </p>
         </section>
@@ -97,7 +97,7 @@ const formatoConSigno = (valor: number | null, decimales = 0): string => (valor 
           <div class="card kpi">
             <span class="kpi-l">Diferencia media</span>
             <strong>{{ formatoSigno(calibracion.overall.bias) }} <small>mg/dL</small></strong>
-            <span class="muted small">monitor − capilar @if (calibracion.overall.ci !== null) { · ±{{ formatoNumero(calibracion.overall.ci, 0) }} }</span>
+            <span class="muted small">sensor − capilar @if (calibracion.overall.ci !== null) { · ±{{ formatoNumero(calibracion.overall.ci, 0) }} }</span>
           </div>
           <div class="card kpi">
             <span class="kpi-l">Error medio</span>
@@ -112,7 +112,7 @@ const formatoConSigno = (valor: number | null, decimales = 0): string => (valor 
           <div class="card kpi">
             <span class="kpi-l">Hipos capilares</span>
             <strong>{{ calibracion.hypo.detected }} / {{ calibracion.hypo.n }}</strong>
-            <span class="muted small">las marcó también el monitor · {{ calibracion.hypo.falseAlarms }} falsas alarmas</span>
+            <span class="muted small">las marcó también el sensor · {{ calibracion.hypo.falseAlarms }} falsas alarmas</span>
           </div>
         </section>
 
@@ -120,7 +120,7 @@ const formatoConSigno = (valor: number | null, decimales = 0): string => (valor 
           <section class="card">
             <h3>¿Está funcionando el aprendizaje?</h3>
             <p>
-              En {{ calibracion.test.evaluated }} comprobaciones sobre datos que aún no había visto, el monitor sin corregir se desvía
+              En {{ calibracion.test.evaluated }} comprobaciones sobre datos que aún no había visto, el sensor sin corregir se desvía
               <strong>{{ formatoNumero(calibracion.test.maeRaw, 1) }} mg/dL</strong> de media y con la corrección aprendida
               <strong>{{ formatoNumero(calibracion.test.maeCorrected, 1) }} mg/dL</strong>
               ({{ (calibracion.test.improvement ?? 0) >= 0 ? 'mejora' : 'empeora' }} un {{ formatoNumero(valorAbsoluto(calibracion.test.improvement ?? 0) * 100, 0) }} %).
@@ -131,10 +131,10 @@ const formatoConSigno = (valor: number | null, decimales = 0): string => (valor 
           </section>
         }
 
-        <!-- Gráfica monitor frente a capilar -->
+        <!-- Gráfica sensor frente a capilar -->
         <section class="card evo-chart">
-          <h3>Monitor frente a capilar</h3>
-          <svg class="gchart scatter" [attr.viewBox]="'0 0 ' + ancho + ' ' + ancho" role="img" aria-label="Cada punto es un par: capilar en horizontal y monitor en vertical">
+          <h3>Sensor frente a capilar</h3>
+          <svg class="gchart scatter" [attr.viewBox]="'0 0 ' + ancho + ' ' + ancho" role="img" aria-label="Cada punto es un par: capilar en horizontal y sensor en vertical">
             @for (marca of ticks(); track marca) {
               <line [attr.x1]="margenes.l" [attr.x2]="ancho - margenes.r" [attr.y1]="posicionY(marca)" [attr.y2]="posicionY(marca)" class="grid" />
               <text [attr.x]="margenes.l - 5" [attr.y]="posicionY(marca) + 4" text-anchor="end" class="axis">{{ marca }}</text>
@@ -145,14 +145,14 @@ const formatoConSigno = (valor: number | null, decimales = 0): string => (valor 
               <circle [attr.cx]="posicionX(par.cap)" [attr.cy]="posicionY(par.mon)" r="4" class="evo-dot sc" />
             }
             <text [attr.x]="(ancho + margenes.l) / 2" [attr.y]="ancho - 4" text-anchor="middle" class="axis">Capilar (mg/dL)</text>
-            <text x="10" [attr.y]="ancho / 2" text-anchor="middle" class="axis" [attr.transform]="'rotate(-90 10 ' + ancho / 2 + ')'">Monitor (mg/dL)</text>
+            <text x="10" [attr.y]="ancho / 2" text-anchor="middle" class="axis" [attr.transform]="'rotate(-90 10 ' + ancho / 2 + ')'">Sensor (mg/dL)</text>
           </svg>
-          <p class="muted small">La línea discontinua es la coincidencia perfecta: por encima, el monitor marca de más; por debajo, de menos.</p>
+          <p class="muted small">La línea discontinua es la coincidencia perfecta: por encima, el sensor marca de más; por debajo, de menos.</p>
         </section>
 
         <section class="card">
           <h3>Dónde se desvía</h3>
-          <p class="muted small">Diferencia monitor − capilar (mediana ± intervalo del 95 %). Con menos de {{ minGroup }} pares no se saca conclusión.</p>
+          <p class="muted small">Diferencia sensor − capilar (mediana ± intervalo del 95 %). Con menos de {{ minGroup }} pares no se saca conclusión.</p>
           <table class="lines evo-table">
             <caption class="sr-only">Diferencia por condiciones</caption>
             <thead><tr><th scope="col">Condición</th><th scope="col">Pares</th><th scope="col">Diferencia</th><th scope="col">Error medio</th></tr></thead>
@@ -176,12 +176,12 @@ const formatoConSigno = (valor: number | null, decimales = 0): string => (valor 
             <h3>Contraste con el modelo predictivo</h3>
             <p>
               En {{ calibracion.model.n }} pares el modelo (insulina, raciones y curva de acción) tenía una previsión para ese momento. Frente al capilar, el modelo se
-              desvía <strong>{{ formatoNumero(calibracion.model.maeModelVsCap, 0) }} mg/dL</strong> de media y el monitor
+              desvía <strong>{{ formatoNumero(calibracion.model.maeModelVsCap, 0) }} mg/dL</strong> de media y el sensor
               <strong>{{ formatoNumero(calibracion.model.maeMonVsCap, 0) }} mg/dL</strong>.
             </p>
             <p class="muted small">
-              Se muestra solo para comparar. El modelo no se usa para corregir el monitor porque su error es
-              {{ (calibracion.model.maeModelVsCap ?? 0) > (calibracion.model.maeMonVsCap ?? 0) ? 'mayor' : 'comparable' }} al del propio monitor.
+              Se muestra solo para comparar. El modelo no se usa para corregir el sensor porque su error es
+              {{ (calibracion.model.maeModelVsCap ?? 0) > (calibracion.model.maeMonVsCap ?? 0) ? 'mayor' : 'comparable' }} al del propio sensor.
             </p>
           </section>
         }
@@ -189,7 +189,7 @@ const formatoConSigno = (valor: number | null, decimales = 0): string => (valor 
         <details class="chart-table card">
           <summary>Últimos pares</summary>
           <table class="lines evo-table">
-            <caption class="sr-only">Últimos pares monitor–capilar</caption>
+            <caption class="sr-only">Últimos pares sensor–capilar</caption>
             <thead><tr><th scope="col">Día</th><th scope="col">Hora</th><th scope="col">Cap.</th><th scope="col">Mon.</th><th scope="col">Dif.</th><th scope="col">Sensor</th></tr></thead>
             <tbody>
               @for (par of recent(); track $index) {
@@ -209,7 +209,7 @@ const formatoConSigno = (valor: number | null, decimales = 0): string => (valor 
 
       <p class="muted small">
         Informativo: se aprende de tus propias mediciones y puede equivocarse. No sustituye al capilar, que es el valor de referencia, ni a la
-        valoración del equipo médico. Nunca se oculta ni se modifica un aviso de hipoglucemia del monitor.
+        valoración del equipo médico. Nunca se oculta ni se modifica un aviso de hipoglucemia del sensor.
       </p>
     }
   `,
@@ -243,7 +243,7 @@ export class MonitorPanel {
     void this.calib.reload(); // la pestaña siempre enseña datos al día
   }
 
-  /** Pares cuya lectura del monitor sale de la serie importada del CSV. */
+  /** Pares cuya lectura del sensor sale de la serie importada del CSV. */
   protected fromCsv(calibracion: Calibration): number {
     return calibracion.pairs.filter((par) => par.src === 'sensor').length;
   }
@@ -259,9 +259,9 @@ export class MonitorPanel {
       case 'aprendiendo':
         return `Aprendiendo: ya hay una primera estimación, pero todavía no está comprobada. No se muestran avisos en las lecturas.`;
       case 'fiable':
-        return `Validado: la corrección aprendida reduce el error del monitor un ${formatearNumero((calibracion.test.improvement ?? 0) * 100, 0)} % en comprobaciones con datos nuevos. Ya se muestran avisos en las lecturas.`;
+        return `Validado: la corrección aprendida reduce el error del sensor un ${formatearNumero((calibracion.test.improvement ?? 0) * 100, 0)} % en comprobaciones con datos nuevos. Ya se muestran avisos en las lecturas.`;
       default:
-        return `Sin diferencia predecible: con ${calibracion.n} pares, corregir el monitor no mejora su error (${formatearNumero(calibracion.test.maeRaw, 0)} mg/dL de media). No se muestran avisos.`;
+        return `Sin diferencia predecible: con ${calibracion.n} pares, corregir el sensor no mejora su error (${formatearNumero(calibracion.test.maeRaw, 0)} mg/dL de media). No se muestran avisos.`;
     }
   }
 

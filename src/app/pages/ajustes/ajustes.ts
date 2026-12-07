@@ -44,6 +44,8 @@ export class Ajustes implements DoCheck, OnDestroy {
     const ajusteModelo = this.calib.fit();
     return ajusteModelo.key === fitKey(this.data.settings()) ? ajusteModelo : null;
   });
+  /** Tipos de actividad con lo aprendido, de más a menos comidas. */
+  protected readonly tiposEjercicio = computed(() => Object.values(this.fit()?.exercise?.types ?? {}).sort((primero, segundo) => segundo.episodes - primero.episodes));
   protected readonly mensajeFactorSensibilidad = signal('');
   protected readonly backupBusy = signal(false);
   protected readonly backupMsg = signal('');

@@ -299,7 +299,7 @@ export function buildReport(days: DayRecord[], to: string, nDays: number): Repor
   const summary = summarize(days, from, to);
   const notes: string[] = [];
   if (!summary) {
-    return { summary, targets: [], hypos: null, agp: [], weeks: [], notes: ['No hay lecturas del sensor en este periodo. Importa el CSV del monitor en la pestaña Monitor.'] };
+    return { summary, targets: [], hypos: null, agp: [], weeks: [], notes: ['No hay lecturas del sensor en este periodo. Importa el CSV del sensor en la pestaña Sensor.'] };
   }
   if (!summary.enough) {
     notes.push(`Solo hay datos del ${formatoEntero(summary.coverage * 100)} % del periodo (el consenso pide al menos el 70 %): las cifras pueden no representar bien lo que pasa de verdad.`);

@@ -35,7 +35,7 @@ const CLS_COLOR: Record<string, string> = {
 const KIND_LABEL: Record<MeasuredPoint['kind'], string> = {
   before: 'Antes de comer',
   after: 'Al terminar',
-  monitor: 'Monitor',
+  monitor: 'Sensor (anotado)',
   capilar: 'Capilar',
   ejercicio: 'Ejercicio',
 };
@@ -130,7 +130,7 @@ function nearest(puntos: ReadonlyArray<{ t: number }>, minuto: number): number {
             }
           }
 
-          <!-- sensor continuo (importado del CSV del monitor) -->
+          <!-- sensor continuo (importado del CSV del sensor) -->
           @for (segmento of grafica.sensorPaths; track $index) {
             <path [attr.d]="segmento" class="sensor-line" />
           }
@@ -190,7 +190,7 @@ function nearest(puntos: ReadonlyArray<{ t: number }>, minuto: number): number {
           @if (grafica.hasBand && show('previsto')) {
             <span><i class="lg band"></i> Banda: donde cayó el 80 % de casos parecidos</span>
           }
-          <button type="button" class="lg-toggle" [class.off]="!show('monitor')" [attr.aria-pressed]="show('monitor')" (click)="toggle('monitor')"><i class="lg dot"></i> Monitor / comida</button>
+          <button type="button" class="lg-toggle" [class.off]="!show('monitor')" [attr.aria-pressed]="show('monitor')" (click)="toggle('monitor')"><i class="lg dot"></i> Sensor / comida</button>
           <button type="button" class="lg-toggle" [class.off]="!show('capilar')" [attr.aria-pressed]="show('capilar')" (click)="toggle('capilar')"><i class="lg dia"></i> Capilar</button>
           <button type="button" class="lg-toggle" [class.off]="!show('ejercicio')" [attr.aria-pressed]="show('ejercicio')" (click)="toggle('ejercicio')"><i class="lg tri"></i> Ejercicio</button>
           <span><i class="lg dose"></i> Dosis</span>

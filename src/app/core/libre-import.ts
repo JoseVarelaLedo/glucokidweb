@@ -1,5 +1,5 @@
 /**
- * Serie continua del sensor (CSV del monitor) → `DayRecord.sensor`.
+ * Serie continua del sensor (CSV del sensor) → `DayRecord.sensor`.
  * Cálculo puro. Solo se usa el historial automático; los escaneos, las tiras y los demás registros del archivo no se importan.
  */
 import { GLU_MAX, GLU_MIN, LibreParse } from './libre-csv';

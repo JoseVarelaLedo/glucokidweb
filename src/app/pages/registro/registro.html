@@ -74,7 +74,7 @@
                   </div>
                   <div class="seg" role="radiogroup" aria-label="Tipo de medición">
                     <button type="button" role="radio" [class.on]="x.source === 'capilar'" [attr.aria-checked]="x.source === 'capilar'" (click)="x.source = 'capilar'">Capilar</button>
-                    <button type="button" role="radio" [class.on]="x.source === 'monitor'" [attr.aria-checked]="x.source === 'monitor'" (click)="x.source = 'monitor'">Monitor</button>
+                    <button type="button" role="radio" [class.on]="x.source === 'monitor'" [attr.aria-checked]="x.source === 'monitor'" (click)="x.source = 'monitor'">Sensor</button>
                   </div>
                   <app-reading-editor [reading]="x" [hintDate]="x.source === 'capilar' ? '' : date()" />
                   <div class="field">

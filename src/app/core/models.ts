@@ -2,7 +2,7 @@ export type Arrow = 'up' | 'upRight' | 'flat' | 'downRight' | 'down';
 export type MeasureSource = 'monitor' | 'capilar';
 export type InjectionKind = 'rapida' | 'lenta';
 
-/** Lectura de glucemia: valor + flecha del monitor + hora. */
+/** Lectura de glucemia: valor + flecha del sensor + hora. */
 export interface Reading {
   time: string; // HH:mm
   value: number | null; // mg/dL
@@ -71,7 +71,7 @@ export interface DayRecord {
   extras: ExtraReading[];
   activities: Activity[];
   /**
-   * Serie continua del sensor importada del CSV del monitor: pares `[minuto del día, mg/dL, minuto, mg/dL, …]` ordenados por minuto.
+   * Serie continua del sensor importada del CSV del sensor: pares `[minuto del día, mg/dL, minuto, mg/dL, …]` ordenados por minuto.
    * Solo se dibuja en la gráfica del día; no rellena las mediciones ni entra en los cálculos de dosis.
    */
   sensor?: number[];
@@ -116,7 +116,7 @@ export interface Settings {
   /** Glucemia objetivo para correcciones. */
   targetGlucose?: number;
   model?: PredictModel;
-  /** Fechas (YYYY-MM-DD) en las que se cambió el sensor del monitor, para estudiar su fiabilidad según el día de vida. */
+  /** Fechas (YYYY-MM-DD) en las que se cambió el sensor, para estudiar su fiabilidad según el día de vida. */
   sensors?: string[];
 }
 

@@ -19,7 +19,7 @@ interface Preview {
 const formatoDiaMesAnio = (fecha: string): string => `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}/${fecha.slice(0, 4)}`;
 
 /**
- * Importa el CSV que se descarga de la web del monitor (FreeStyle Libre / LibreView) y lo guarda como serie continua de cada día,
+ * Importa el CSV que se descarga de la web del sensor (FreeStyle Libre / LibreView) y lo guarda como serie continua de cada día,
  * para verla en la gráfica y en las instantáneas. No rellena las mediciones manuales ni cambia dosis.
  * El nombre del archivo y la primera línea (que lleva el nombre del niño) no se muestran ni se guardan.
  */
@@ -29,8 +29,8 @@ const formatoDiaMesAnio = (fecha: string): string => `${fecha.slice(8, 10)}/${fe
     <section class="card sensor-import">
       <h3>Importar datos del sensor</h3>
       <p class="muted small">
-        Descarga el CSV de glucosa desde la web del monitor y súbelo aquí (por ejemplo una vez por semana). Las lecturas continuas se
-        guardan en cada día y aparecen en su gráfica y en sus instantáneas, y sirven además para emparejar cada capilar con el sensor (pestaña Monitor). Las mediciones que anotas a mano no se tocan.
+        Descarga el CSV de glucosa desde la web del sensor y súbelo aquí (por ejemplo una vez por semana). Las lecturas continuas se
+        guardan en cada día y aparecen en su gráfica y en sus instantáneas, y sirven además para emparejar cada capilar con el sensor (pestaña Sensor). Las mediciones que anotas a mano no se tocan.
       </p>
       <div class="row gap">
         <label class="btn small primary file-btn" for="sensor-file">{{ busy() ? 'Leyendo…' : 'Elegir archivo CSV…' }}</label>
@@ -71,7 +71,7 @@ const formatoDiaMesAnio = (fecha: string): string => `${fecha.slice(8, 10)}/${fe
               <legend>Eventos del sensor en el archivo</legend>
               <p class="muted small">
                 Pueden ser arranques o cambios de sensor, pero el archivo no lo dice con certeza. Marca solo los que sepas que fueron un
-                cambio de sensor para anotarlos en la pestaña Monitor.
+                cambio de sensor para anotarlos en la pestaña Sensor.
               </p>
               @for (evento of vistaPrevia.events; track evento) {
                 <label class="check"><input type="checkbox" [checked]="picked().has(evento)" (change)="toggle(evento)" /> {{ formatoFecha(evento) }}</label>
@@ -127,7 +127,7 @@ export class SensorImport {
     this.clear();
     if (!file) return;
     if (file.size > MAX_CSV_BYTES) {
-      this.error.set('El archivo es demasiado grande para ser la exportación del monitor.');
+      this.error.set('El archivo es demasiado grande para ser la exportación del sensor.');
       return;
     }
     this.busy.set(true);

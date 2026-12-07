@@ -5,7 +5,7 @@ import { DataService } from '../core/data.service';
 import { Arrow } from '../core/models';
 
 /**
- * Aviso bajo una lectura del monitor: solo aparece cuando el aprendizaje monitor–capilar ya está validado.
+ * Aviso bajo una lectura del monitor: solo aparece cuando el aprendizaje sensor–capilar ya está validado.
  * Es informativo: no sustituye al capilar.
  */
 @Component({

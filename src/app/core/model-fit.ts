@@ -12,7 +12,8 @@
  * reduce de verdad el error. NO cambia Ajustes: solo corrige la previsión.
  */
 import { Arrow, DayRecord, Food, Meal, Settings } from './models';
-import { ARROW_RATE, MOMENTUM_TAU_MIN, ModelFit, NO_FIT, SLOTS, Slot, SlotFit, dayEvents, effectParts, fitKey, insulinaActivaEn, sanitizeModel, sensorPoints, slotOf, horaAMinutos } from './predict';
+import { ARROW_RATE, MOMENTUM_TAU_MIN, ModelFit, NO_FIT, SLOTS, Slot, SlotFit, actividadesDelDia, actividadesQueAfectan, dayEvents, effectParts, fitKey, insulinaActivaEn, regresoresEjercicio, sanitizeModel, sensorPoints, slotOf, horaAMinutos } from './predict';
+import { fitExercise } from './exercise-fit';
 
 export const FIT_MIN_EPISODES = 5;
 export const FIT_MIN_POINTS = 25;
@@ -31,6 +32,12 @@ export interface Obs {
   x1: number; // efecto de los hidratos (mg/dL), sin ajustar
   x2: number; // −efecto de la insulina (mg/dL), sin ajustar
   y: number; // lo que cambió de verdad respecto al ancla, quitada la inercia de la flecha
+  /** Solo en comidas con ejercicio: horas de actividad ya hechas y fracción acumulada del efecto posterior, sumadas, y por tipo. */
+  z1?: number;
+  z2?: number;
+  tipos?: Record<string, { z1: number; z2: number }>;
+  nombres?: Record<string, string>; // clave de tipo → nombre anotado
+  actividades?: string[]; // ids `fecha|actividad` (para contar actividades distintas)
 }
 
 function nearest(puntos: Array<{ t: number; g: number }>, instante: number): number | null {
@@ -46,18 +53,8 @@ function nearest(puntos: Array<{ t: number; g: number }>, instante: number): num
   return best;
 }
 
-function exerciseNear(day: DayRecord, minutoInicio: number, minutoFin: number): boolean {
-  for (const actividad of day.activities ?? []) {
-    const inicioActividad = horaAMinutos(actividad.start);
-    const finActividad = horaAMinutos(actividad.end) ?? inicioActividad;
-    if (inicioActividad === null || finActividad === null) continue;
-    if ((finActividad <= minutoInicio && minutoInicio - finActividad <= 360) || (inicioActividad < minutoFin && finActividad >= minutoInicio)) return true;
-  }
-  return false;
-}
-
 /** Observaciones (una por instante de la cuadrícula con lectura del sensor) de todas las comidas con curva continua. */
-export function collectObs(days: DayRecord[], ajustes: Settings, foods: Food[]): { obs: Obs[]; episodes: number } {
+export function collectObs(days: DayRecord[], ajustes: Settings, foods: Food[], conEjercicio = false): { obs: Obs[]; episodes: number } {
   const model = sanitizeModel(ajustes.model);
   const factorSensibilidad = ajustes.isf && ajustes.isf > 0 ? ajustes.isf : 0;
   const gramosPorRacion = ajustes.gramsPerRation > 0 ? ajustes.gramsPerRation : 10;
@@ -88,7 +85,9 @@ export function collectObs(days: DayRecord[], ajustes: Settings, foods: Food[]):
       // datos que no se pueden interpretar: hidratos sin dosis anotada, ejercicio, comidas sin hora
       if (hidratosDeLaComida.length && !insulinaDeLaComida.length && comida.before.units == null) continue;
       if (eventos.issues.some((incidencia) => incidencia.mealId === comida.injectionId)) continue;
-      if (exerciseNear(day, minutoAncla, horizon)) continue;
+      // por defecto se descartan las comidas con ejercicio (ajuste de hidratos/insulina); con `conEjercicio` se recogen SOLO esas, para aprender su efecto
+      const actividadesAfectan = actividadesQueAfectan(actividadesDelDia(day), minutoAncla, horizon);
+      if (conEjercicio !== actividadesAfectan.length > 0) continue;
       if (insulinaActivaEn(eventos, minutoAncla, ajustes, minutoAncla - 1) > 2) continue; // mucha insulina de antes: demasiado confuso
       const rate = comida.before.arrow ? ARROW_RATE[comida.before.arrow as Arrow] : 0;
       const partesAncla = effectParts(eventos, minutoAncla, factorSensibilidad, gramosPorUnidad, model, horizon);
@@ -98,7 +97,26 @@ export function collectObs(days: DayRecord[], ajustes: Settings, foods: Food[]):
         if (glucosaSensor === null) continue;
         const partes = effectParts(eventos, instante, factorSensibilidad, gramosPorUnidad, model, horizon);
         const inercia = rate * MOMENTUM_TAU_MIN * (1 - Math.exp(-(instante - minutoAncla) / MOMENTUM_TAU_MIN));
-        observaciones.push({ ep: `${day.date}|${comida.injectionId}`, slot: slotOf(minutoAncla), x1: partes.c - partesAncla.c, x2: -(partes.i - partesAncla.i), y: glucosaSensor - glucosaAncla - inercia });
+        const observacion: Obs = { ep: `${day.date}|${comida.injectionId}`, slot: slotOf(minutoAncla), x1: partes.c - partesAncla.c, x2: -(partes.i - partesAncla.i), y: glucosaSensor - glucosaAncla - inercia };
+        if (conEjercicio) {
+          observacion.z1 = 0;
+          observacion.z2 = 0;
+          observacion.tipos = {};
+          observacion.nombres = {};
+          observacion.actividades = actividadesAfectan.map((actividad) => `${day.date}|${actividad.id}`);
+          for (const actividad of actividadesAfectan) {
+            const ahora = regresoresEjercicio(actividad, instante);
+            const antes = regresoresEjercicio(actividad, minutoAncla);
+            const durante = ahora.durante - antes.durante;
+            const despues = ahora.despues - antes.despues;
+            observacion.z1 += durante;
+            observacion.z2 += despues;
+            observacion.nombres[actividad.clave] = actividad.tipo;
+            const acumulado = observacion.tipos[actividad.clave] ?? { z1: 0, z2: 0 };
+            observacion.tipos[actividad.clave] = { z1: acumulado.z1 + durante, z2: acumulado.z2 + despues };
+          }
+        }
+        observaciones.push(observacion);
         used++;
       }
       if (used >= 3) episodes++;
@@ -168,7 +186,11 @@ const redondearADosDecimales = (valor: number): number => Math.round(valor * 100
 export function fitModel(days: DayRecord[], ajustes: Settings, foods: Food[]): ModelFit {
   const key = fitKey(ajustes);
   const { obs: observaciones, episodes } = collectObs(days, ajustes, foods);
-  if (episodes < FIT_MIN_EPISODES || observaciones.length < FIT_MIN_POINTS) return { ...NO_FIT, key, episodes, points: observaciones.length, slots: {} };
+  if (episodes < FIT_MIN_EPISODES || observaciones.length < FIT_MIN_POINTS) {
+    // sin ajuste de hidratos/insulina (a = b = 1) el ejercicio se puede aprender igualmente
+    const sinAjuste: ModelFit = { ...NO_FIT, key, episodes, points: observaciones.length, slots: {} };
+    return { ...sinAjuste, exercise: fitExercise(collectObs(days, ajustes, foods, true).obs, sinAjuste) };
+  }
 
   // 1) ajuste general
   const ajusteGeneral = solve(observaciones);
@@ -200,5 +222,6 @@ export function fitModel(days: DayRecord[], ajustes: Settings, foods: Food[]): M
       rmseAfter: Math.round(errorCruzadoFranja),
     };
   }
-  return { active, a: redondearADosDecimales(ajusteGeneral.a), b: redondearADosDecimales(ajusteGeneral.b), episodes, points: observaciones.length, key, rmseBefore: Math.round(before), rmseAfter: Math.round(errorValidacionCruzada), slots };
+  const resultado: ModelFit = { active, a: redondearADosDecimales(ajusteGeneral.a), b: redondearADosDecimales(ajusteGeneral.b), episodes, points: observaciones.length, key, rmseBefore: Math.round(before), rmseAfter: Math.round(errorValidacionCruzada), slots };
+  return { ...resultado, exercise: fitExercise(collectObs(days, ajustes, foods, true).obs, resultado) };
 }

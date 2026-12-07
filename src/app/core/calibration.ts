@@ -4,10 +4,10 @@ import { seriesPoints } from './libre-import';
 import { textoAFecha } from './util';
 
 /**
- * Fiabilidad del monitor frente a las glucemias capilares.
+ * Fiabilidad del sensor frente a las glucemias capilares.
  *
- * Idea: cada capilar con una lectura del monitor muy cercana en el tiempo forma un PAR. De los pares se aprende, con
- * estadística robusta y prudente, cuánto y en qué condiciones difiere el monitor del capilar (nivel de glucemia, flecha de
+ * Idea: cada capilar con una lectura del sensor muy cercana en el tiempo forma un PAR. De los pares se aprende, con
+ * estadística robusta y prudente, cuánto y en qué condiciones difiere el sensor del capilar (nivel de glucemia, flecha de
  * tendencia, día de vida del sensor). El aprendizaje se VALIDA contra los datos que aún no había visto («walk-forward»)
  * y solo se muestran avisos en las lecturas cuando esa validación demuestra una mejora real.
  *
@@ -17,7 +17,7 @@ import { textoAFecha } from './util';
 
 /* ---------------- parámetros (prudentes a propósito) ---------------- */
 
-/** Máxima separación en minutos entre un capilar y la lectura del monitor con la que se empareja. */
+/** Máxima separación en minutos entre un capilar y la lectura del sensor con la que se empareja. */
 export const PAIR_MAX_GAP_MIN = 10;
 /** Días hacia atrás que se usan para aprender (el sensor, el niño y su pauta cambian con el tiempo). */
 export const WINDOW_DAYS = 180;
@@ -27,7 +27,7 @@ export const MIN_PAIRS = 25;
 export const MIN_RELIABLE = 50;
 /** Pares «futuros» mínimos sobre los que se comprueba el aprendizaje. */
 export const MIN_BACKTEST = 20;
-/** Mejora mínima del error medio (frente al monitor sin corregir) para considerar fiable la corrección. */
+/** Mejora mínima del error medio (frente al sensor sin corregir) para considerar fiable la corrección. */
 export const MIN_IMPROVEMENT = 0.1;
 /** Pares mínimos para enseñar el sesgo de un subgrupo (zona, flecha, día de sensor). */
 export const MIN_GROUP = 15;
@@ -44,7 +44,7 @@ export type Zone = 'baja' | 'rango' | 'alta';
 export type ArrowGroup = 'estable' | 'sube' | 'baja' | 'sin';
 export type SensorBand = 'inicio' | 'medio' | 'final' | 'sin';
 
-export const ZONE_LABEL: Record<Zone, string> = { baja: 'Monitor por debajo de 80', rango: 'Monitor entre 80 y 180', alta: 'Monitor por encima de 180' };
+export const ZONE_LABEL: Record<Zone, string> = { baja: 'Sensor por debajo de 80', rango: 'Sensor entre 80 y 180', alta: 'Sensor por encima de 180' };
 export const ARROW_LABEL: Record<ArrowGroup, string> = { estable: 'Estable (→)', sube: 'Subiendo (↑ ↗)', baja: 'Bajando (↓ ↘)', sin: 'Sin flecha' };
 export const BAND_LABEL: Record<SensorBand, string> = {
   inicio: 'Sensor: días 1–2',
@@ -64,14 +64,14 @@ export interface Pair extends Context {
   t: number; // minuto del día del capilar
   cap: number;
   mon: number;
-  /** monitor − capilar (positivo: el monitor marca de más). */
+  /** sensor − capilar (positivo: el sensor marca de más). */
   diff: number;
   gap: number; // minutos entre ambas mediciones
   arrowRaw: Arrow | null;
   sensorDay: number | null;
   /** Valor que el modelo predictivo esperaba en ese momento (si lo cubría). */
   pred?: number | null;
-  /** De dónde sale la lectura del monitor: anotada a mano o serie continua importada del CSV (en ese caso la flecha es calculada). */
+  /** De dónde sale la lectura del sensor: anotada a mano o serie continua importada del CSV (en ese caso la flecha es calculada). */
   src?: 'manual' | 'sensor';
 }
 
@@ -91,7 +91,7 @@ export function sensorDayOf(date: string, changes: readonly string[] | undefined
 }
 
 export const bandOf = (day: number | null): SensorBand => (day === null ? 'sin' : day <= 2 ? 'inicio' : day <= 9 ? 'medio' : 'final');
-export const zoneOf = (monitor: number): Zone => (monitor < 80 ? 'baja' : monitor <= 180 ? 'rango' : 'alta');
+export const zoneOf = (sensor: number): Zone => (sensor < 80 ? 'baja' : sensor <= 180 ? 'rango' : 'alta');
 export const arrowGroupOf = (flecha: Arrow | null | undefined): ArrowGroup =>
   !flecha ? 'sin' : flecha === 'flat' ? 'estable' : flecha === 'up' || flecha === 'upRight' ? 'sube' : 'baja';
 
@@ -184,7 +184,7 @@ function sensorArrow(series: ReadonlyArray<{ t: number; g: number }>, minutoDelD
   return glucosaHaceQuinceMin && glucosaHaceQuinceMin.gap <= 5 ? arrowFromRate((glucemiaActual - glucosaHaceQuinceMin.v) / 15) : null;
 }
 
-/** Empareja cada capilar con la lectura del monitor más cercana (como mucho a PAIR_MAX_GAP_MIN minutos; cada una se usa una vez). */
+/** Empareja cada capilar con la lectura del sensor más cercana (como mucho a PAIR_MAX_GAP_MIN minutos; cada una se usa una vez). */
 export function collectPairs(days: DayRecord[], sensors: readonly string[] | undefined): Pair[] {
   const out: Pair[] = [];
   for (const dia of days) {
@@ -222,7 +222,7 @@ export function collectPairs(days: DayRecord[], sensors: readonly string[] | und
         src: 'manual',
       });
     }
-    // Los capilares que no tienen lectura anotada del monitor cerca se emparejan con la serie continua importada del CSV.
+    // Los capilares que no tienen lectura anotada del sensor cerca se emparejan con la serie continua importada del CSV.
     lecturasCapilar.forEach((capilar, indiceCapilar) => {
       if (doneCap.has(indiceCapilar) || !series.length) return;
       const at = sensorAt(series, capilar.t);
@@ -287,7 +287,7 @@ export function attachPredictions(pairs: Pair[], days: DayRecord[], ajustes: Set
 
 export interface Fit {
   n: number;
-  /** Sesgo general (monitor − capilar). */
+  /** Sesgo general (sensor − capilar). */
   mu: number;
   zone: Record<Zone, number>;
   arrow: Record<ArrowGroup, number>;
@@ -377,7 +377,7 @@ export function backtest(pairs: Pair[]): Backtest {
 export interface GroupRow {
   label: string;
   n: number;
-  /** Mediana de (monitor − capilar). */
+  /** Mediana de (sensor − capilar). */
   bias: number | null;
   /** Mitad del intervalo de confianza del 95 % del sesgo. */
   ci: number | null;
@@ -413,7 +413,7 @@ export interface Calibration {
   byBand: GroupRow[];
   /** % de pares con diferencia dentro de ±15 mg/dL (<100) o ±15 % (≥100), criterio habitual de exactitud. */
   within15: number | null;
-  /** Capilares < 70: cuántos detectó también el monitor (< 70). */
+  /** Capilares < 70: cuántos detectó también el sensor (< 70). */
   hypo: { n: number; detected: number; falseAlarms: number };
   /** Contraste con el modelo predictivo (solo informativo). */
   model: { n: number; maeModelVsCap: number | null; maeMonVsCap: number | null };
@@ -464,7 +464,7 @@ export interface Hint {
 }
 
 /**
- * Aviso para una lectura del MONITOR. Solo existe cuando el aprendizaje está validado (estado «fiable»);
+ * Aviso para una lectura del SENSOR. Solo existe cuando el aprendizaje está validado (estado «fiable»);
  * antes de eso devuelve null para no inducir a error.
  */
 export function hintFor(calibracion: Calibration | null, value: number, arrow: Arrow | null | undefined, date: string, sensors: readonly string[] | undefined): Hint | null {
@@ -481,10 +481,10 @@ export function hintFor(calibracion: Calibration | null, value: number, arrow: A
     if (value >= 70 && value <= 110 && limiteInferior < 70) {
       return { level: 'cuidado', text: `En condiciones parecidas el capilar puede salir hasta ${limiteInferior} mg/dL. Confirma con capilar.` };
     }
-    return { level: 'ok', text: 'En condiciones parecidas, el monitor suele coincidir con el capilar.' };
+    return { level: 'ok', text: 'En condiciones parecidas, el sensor suele coincidir con el capilar.' };
   }
   const direccion = bias > 0 ? 'de más' : 'de menos';
-  const base = `En condiciones parecidas el monitor suele marcar unos ${sesgoAbsoluto} mg/dL ${direccion}. Estimación orientativa: ${estimacion} mg/dL (habitual entre ${limiteInferior} y ${limiteSuperior}).`;
+  const base = `En condiciones parecidas el sensor suele marcar unos ${sesgoAbsoluto} mg/dL ${direccion}. Estimación orientativa: ${estimacion} mg/dL (habitual entre ${limiteInferior} y ${limiteSuperior}).`;
   if (value >= 70 && estimacion - spread < 70 && value <= 130) {
     return { level: 'cuidado', text: `${base} Podría estar más baja de lo que marca: confirma con capilar.` };
   }

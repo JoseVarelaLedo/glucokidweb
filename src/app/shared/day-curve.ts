@@ -104,8 +104,8 @@ const CONF: Record<'alta' | 'media' | 'baja', string> = { alta: 'Fiabilidad alta
       </div>
 
       <p class="disclaimer">
-        La curva prevista es una estimación con un modelo sencillo (insulina rápida, hidratos y flecha del monitor). No tiene en cuenta
-        ejercicio, estrés, enfermedad ni la insulina lenta, y no sustituye la pauta de vuestro equipo médico: no la uséis para decidir dosis.
+        La curva prevista es una estimación con un modelo sencillo (insulina rápida, hidratos y flecha del sensor). El ejercicio solo se incluye si se ha aprendido de vuestras curvas (se indica en el aviso); no tiene en cuenta
+        estrés, enfermedad ni la insulina lenta, y no sustituye la pauta de vuestro equipo médico: no la uséis para decidir dosis.
       </p>
     </section>
   `,

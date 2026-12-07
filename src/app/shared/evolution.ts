@@ -302,7 +302,7 @@ const formatoSinDecimales = (valor: number | null): string => (valor === null ? 
           </details>
 
           <p class="muted small">
-            Resumen informativo calculado con las mediciones registradas (no es un monitor continuo, por lo que no equivale a un informe
+            Resumen informativo calculado con las mediciones registradas (no es un sensor continuo, por lo que no equivale a un informe
             de tiempo en rango). No sustituye la valoración del equipo médico.
           </p>
         }

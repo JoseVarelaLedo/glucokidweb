@@ -51,7 +51,7 @@ export class ReadingEditor {
   readonly reading = input.required<Reading>();
   readonly showTime = input(true);
   readonly required = input(false);
-  /** Fecha del día: si se indica, se muestra el aviso de fiabilidad del monitor (solo para lecturas del monitor). */
+  /** Fecha del día: si se indica, se muestra el aviso de fiabilidad del sensor (solo para lecturas del sensor). */
   readonly hintDate = input('');
   protected readonly uid = `rd${nextId++}`;
 

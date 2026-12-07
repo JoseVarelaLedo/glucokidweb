@@ -7,9 +7,9 @@ import { ModelFit, NO_FIT, modelFit } from './predict';
 import { addDays, fechaDeHoy } from './util';
 
 /**
- * Mantiene en memoria la fiabilidad monitor–capilar calculada con los últimos WINDOW_DAYS días.
- * Se carga solo cuando hace falta (al abrir la pestaña «Monitor» o al mostrar una lectura del monitor) y como mucho
- * una vez por sesión, para no gastar lecturas de Firestore; la pestaña «Monitor» siempre la refresca.
+ * Mantiene en memoria la fiabilidad sensor–capilar calculada con los últimos WINDOW_DAYS días.
+ * Se carga solo cuando hace falta (al abrir la pestaña «Sensor» o al mostrar una lectura del sensor) y como mucho
+ * una vez por sesión, para no gastar lecturas de Firestore; la pestaña «Sensor» siempre la refresca.
  */
 @Injectable({ providedIn: 'root' })
 export class CalibrationService {

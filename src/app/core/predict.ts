@@ -15,7 +15,8 @@
  *  - "actuado": curva exponencial de insulina (modelo de OpenAPS/Loop) con duración y pico configurables.
  *  - "absorbido": curva parabólica de absorción de hidratos (más lenta si la comida lleva grasas/proteínas).
  *  - La insulina lenta se considera estable (la basal mantiene la glucemia sin comida).
- *  - El ejercicio, el estrés, la enfermedad, etc. NO están modelados: se avisa cuando hay ejercicio cerca.
+ *  - El ejercicio se incorpora solo si se ha APRENDIDO de las curvas reales del niño (ver `exercise-fit.ts`); mientras no haya suficientes
+ *    observaciones se avisa de que el modelo no lo incluye. El estrés, la enfermedad, etc. NO están modelados.
  *
  * No es un dispositivo médico ni sustituye a la pauta del equipo de endocrinología.
  */
@@ -196,7 +197,7 @@ export function carbAbsorbed(minutosDesdeComida: number, durationMin: number): n
   return avance < 0.5 ? 2 * avance * avance : 1 - 2 * (1 - avance) * (1 - avance);
 }
 
-/** mg/dL/min típicos de cada flecha del monitor. */
+/** mg/dL/min típicos de cada flecha del sensor. */
 export const ARROW_RATE: Record<Arrow, number> = { up: 2.5, upRight: 1.5, flat: 0, downRight: -1.5, down: -2.5 };
 export const MOMENTUM_TAU_MIN = 10;
 /**
@@ -245,6 +246,8 @@ export interface ModelFit {
   rmseAfter: number | null;
   /** Ajuste propio de cada franja del día, si hay datos para ello (si no, se usa el general). */
   slots?: Partial<Record<Slot, SlotFit>>;
+  /** Efecto del ejercicio físico aprendido de las comidas con ejercicio (ver `exercise-fit.ts`). */
+  exercise?: ExerciseFit;
 }
 export const NO_FIT: ModelFit = { active: false, a: 1, b: 1, episodes: 0, points: 0, key: '', rmseBefore: null, rmseAfter: null, slots: {} };
 
@@ -279,6 +282,114 @@ export function sensorPoints(series: number[] | undefined | null): CurvePoint[] 
     if (Number.isFinite(minuto) && Number.isFinite(glucosa) && glucosa > 0) out.push({ t: minuto, g: glucosa });
   }
   return out.sort((primero, segundo) => primero.t - segundo.t);
+}
+
+/* ------------------------------------------------------------------ */
+/* Ejercicio físico                                                     */
+/* ------------------------------------------------------------------ */
+
+/** Si no consta la hora de fin de una actividad se supone esta duración. */
+export const EJERCICIO_DURACION_SUPUESTA_MIN = 60;
+/** Una actividad afecta a una comida si terminó en las horas previas (este máximo, en minutos) o transcurre dentro de la comida. */
+export const EJERCICIO_ANTES_MIN = 360;
+/** Duración máxima que se tiene en cuenta de una actividad (h): más no se extrapola. */
+export const EJERCICIO_DURACION_MAX_H = 3;
+/** Tras acabar la actividad el efecto se va desarrollando con esta constante de tiempo (min). */
+export const EJERCICIO_TAU_DESPUES_MIN = 120;
+/** Tope (mg/dL) de lo que el ejercicio puede mover la curva en una comida. */
+export const EJERCICIO_CORRECCION_MAX = 90;
+/** Observaciones mínimas para incorporar el ejercicio a la curva (comidas con ejercicio y actividades distintas). */
+export const EJERCICIO_MIN_EPISODIOS = 6;
+export const EJERCICIO_MIN_ACTIVIDADES = 4;
+export const EJERCICIO_MIN_PUNTOS = 30;
+
+export interface ActividadEjercicio {
+  id: string;
+  tipo: string; // como se anotó («Fútbol»)
+  clave: string; // normalizado, para agrupar tipos
+  inicio: number; // min del día
+  fin: number;
+  finSupuesto: boolean; // no constaba la hora de fin
+}
+
+/** Lo aprendido para un tipo de actividad: cuánto se aparta de la media (1 = como la media). */
+export interface TipoEjercicio {
+  nombre: string;
+  escala: number;
+  episodes: number;
+  active: boolean;
+}
+
+export interface ExerciseFit {
+  /** ¿Se incorpora a la curva? Solo con suficientes observaciones y si mejora el error en validación cruzada. */
+  active: boolean;
+  episodes: number; // comidas con ejercicio usadas
+  activities: number; // actividades distintas
+  points: number;
+  /** mg/dL por hora de actividad mientras se hace (suele ser negativo: baja). */
+  durante: number;
+  /** mg/dL por hora de actividad que se acumulan, poco a poco, en las horas siguientes (suele ser negativo). */
+  despues: number;
+  rmseBefore: number | null;
+  rmseAfter: number | null;
+  types: Record<string, TipoEjercicio>;
+}
+export const NO_EXERCISE_FIT: ExerciseFit = { active: false, episodes: 0, activities: 0, points: 0, durante: 0, despues: 0, rmseBefore: null, rmseAfter: null, types: {} };
+
+export function claveActividad(tipo: string | null | undefined): string {
+  return normalizarTexto(tipo ?? '') || 'actividad fisica';
+}
+
+/** Actividades del día con hora de inicio. Si falta la de fin (o es anterior al inicio) se supone una duración fija. */
+export function actividadesDelDia(day: DayRecord): ActividadEjercicio[] {
+  const lista: ActividadEjercicio[] = [];
+  for (const actividad of day.activities ?? []) {
+    const inicio = horaAMinutos(actividad.start);
+    if (inicio === null) continue;
+    const finAnotado = horaAMinutos(actividad.end);
+    const finSupuesto = finAnotado === null || finAnotado <= inicio;
+    const tipo = (actividad.type ?? '').trim() || 'actividad física';
+    lista.push({ id: actividad.id, tipo, clave: claveActividad(tipo), inicio, fin: finSupuesto ? inicio + EJERCICIO_DURACION_SUPUESTA_MIN : (finAnotado as number), finSupuesto });
+  }
+  return lista;
+}
+
+/** Actividades que afectan a una comida: terminaron en las 6 h previas al ancla, o transcurren/empiezan dentro de su intervalo. */
+export function actividadesQueAfectan(actividades: ActividadEjercicio[], minutoAncla: number, horizon: number): ActividadEjercicio[] {
+  return actividades.filter((actividad) => (actividad.fin <= minutoAncla && minutoAncla - actividad.fin <= EJERCICIO_ANTES_MIN) || (actividad.inicio < horizon && actividad.fin >= minutoAncla));
+}
+
+export function hayEjercicioCerca(day: DayRecord, minutoAncla: number, horizon: number): boolean {
+  return actividadesQueAfectan(actividadesDelDia(day), minutoAncla, horizon).length > 0;
+}
+
+/** Horas de actividad ya hechas (`durante`) y fracción acumulada del efecto posterior (`despues`, en horas de actividad) en el minuto dado. */
+export function regresoresEjercicio(actividad: ActividadEjercicio, minuto: number): { durante: number; despues: number } {
+  const duracionHoras = Math.min((actividad.fin - actividad.inicio) / 60, EJERCICIO_DURACION_MAX_H);
+  const hechas = Math.min(Math.max(0, Math.min(minuto, actividad.fin) - actividad.inicio) / 60, EJERCICIO_DURACION_MAX_H);
+  const despues = minuto > actividad.fin ? duracionHoras * (1 - Math.exp(-(minuto - actividad.fin) / EJERCICIO_TAU_DESPUES_MIN)) : 0;
+  return { durante: hechas, despues };
+}
+
+/** Efecto acumulado del ejercicio (mg/dL) en el minuto dado, con lo aprendido; 0 si no se ha incorporado. */
+export function efectoEjercicio(actividades: ActividadEjercicio[], ajuste: ExerciseFit | null, minuto: number): number {
+  if (!ajuste || !ajuste.active) return 0;
+  let total = 0;
+  for (const actividad of actividades) {
+    const tipo = ajuste.types[actividad.clave];
+    const escala = tipo?.active ? tipo.escala : 1;
+    const regresores = regresoresEjercicio(actividad, minuto);
+    total += escala * (ajuste.durante * regresores.durante + ajuste.despues * regresores.despues);
+  }
+  return total;
+}
+
+/** Ajuste de hidratos/insulina que se usa en una comida: el de su franja del día si lo hay, y si no el general (o ninguno). */
+export function ajusteDelEpisodio(fit: ModelFit | null, ajustes: Settings, minutoAncla: number): { a: number; b: number; usa: boolean } {
+  const valido = !!fit && fit.key === fitKey(ajustes);
+  const ajusteFranja = valido ? fit?.slots?.[slotOf(minutoAncla)] : undefined;
+  const elegido = ajusteFranja?.active ? ajusteFranja : valido && fit?.active ? fit : null;
+  return { a: elegido ? elegido.a : 1, b: elegido ? elegido.b : 1, usa: !!elegido };
 }
 
 /* ------------------------------------------------------------------ */
@@ -402,6 +513,8 @@ export interface Episode {
   /** Si hay una lectura posterior al ancla (sensor o medición anotada), la previsión futura se rehízo desde ella. */
   nowT?: number;
   nowG?: number;
+  /** Actividad física que afecta a esta comida y si lo aprendido se ha incorporado a la curva. */
+  ejercicio?: { actividades: ActividadEjercicio[]; incorporado: boolean; observaciones: number; efecto: number | null; efectoT: number };
 }
 
 export interface MeasuredPoint {
@@ -461,17 +574,6 @@ function measuredPoints(day: DayRecord): MeasuredPoint[] {
     if (minutoFin !== null && actividad.after.value !== null) out.push({ t: minutoFin, g: actividad.after.value, arrow: actividad.after.arrow, kind: 'ejercicio', label: `Al terminar ${actividad.type || 'ejercicio'}` });
   }
   return out.sort((primero, segundo) => primero.t - segundo.t);
-}
-
-function exerciseNear(day: DayRecord, minutoInicio: number, minutoFin: number): string | null {
-  for (const actividad of day.activities) {
-    const minutoInicioActividad = horaAMinutos(actividad.start);
-    const minutoFinActividad = horaAMinutos(actividad.end) ?? minutoInicioActividad;
-    if (minutoInicioActividad === null || minutoFinActividad === null) continue;
-    // terminó en las 6 h previas, o transcurre/empieza dentro del episodio
-    if ((minutoFinActividad <= minutoInicio && minutoInicio - minutoFinActividad <= 360) || (minutoInicioActividad < minutoFin && minutoFinActividad >= minutoInicio)) return actividad.type || 'actividad física';
-  }
-  return null;
 }
 
 export function analyzeDay(day: DayRecord, ajustes: Settings, foods: Food[], fit: ModelFit | null = modelFit(), residual: ResidualHook | null = null): DayAnalysis {
@@ -573,11 +675,15 @@ export function analyzeDay(day: DayRecord, ajustes: Settings, foods: Food[], fit
 
     // --- Curva ---
     // ajuste aprendido: el de la franja del día si lo hay, y si no el general
-    const ajusteFranja = fitOk ? fit?.slots?.[slotOf(minutoAncla)] : undefined;
-    const ajusteElegido = ajusteFranja?.active ? ajusteFranja : fitOk && fit?.active ? fit : null;
-    const multiplicadorHidratos = ajusteElegido ? ajusteElegido.a : 1;
-    const multiplicadorInsulina = ajusteElegido ? ajusteElegido.b : 1;
-    const usaAjuste = !!ajusteElegido;
+    const ajusteElegido = ajusteDelEpisodio(fit, ajustes, minutoAncla);
+    const multiplicadorHidratos = ajusteElegido.a;
+    const multiplicadorInsulina = ajusteElegido.b;
+    const usaAjuste = ajusteElegido.usa;
+    // ejercicio: las actividades que afectan a esta comida y, si ya se ha aprendido su efecto, cuánto mueve la curva
+    const actividadesAfectan = actividadesQueAfectan(actividadesDelDia(day), minutoAncla, horizon);
+    const ajusteEjercicio = fitOk && fit?.exercise?.active ? fit.exercise : null;
+    const efectoEjercicioInicial = efectoEjercicio(actividadesAfectan, ajusteEjercicio, minutoAncla);
+    const correccionEjercicio = (minuto: number): number => Math.max(-EJERCICIO_CORRECCION_MAX, Math.min(EJERCICIO_CORRECCION_MAX, efectoEjercicio(actividadesAfectan, ajusteEjercicio, minuto) - efectoEjercicioInicial));
     // 1) Previsión «pura» desde el ancla (es la que se compara con lo medido para evaluar el modelo)
     const efectoInicial = effect(events, minutoAncla, factorSensibilidad, gramosPorUnidad, model, horizon, multiplicadorHidratos, multiplicadorInsulina);
     const pendiente = comida.before.arrow ? ARROW_RATE[comida.before.arrow] : 0;
@@ -585,7 +691,7 @@ export function analyzeDay(day: DayRecord, ajustes: Settings, foods: Food[], fit
     const prevision: CurvePoint[] = [];
     for (let minuto = minutoAncla; minuto <= horizon + 0.01; minuto += paso) {
       const inercia = pendiente * MOMENTUM_TAU_MIN * (1 - Math.exp(-(minuto - minutoAncla) / MOMENTUM_TAU_MIN));
-      const glucosaPrevista = glucosaAncla + (effect(events, minuto, factorSensibilidad, gramosPorUnidad, model, horizon, multiplicadorHidratos, multiplicadorInsulina) - efectoInicial) + inercia;
+      const glucosaPrevista = glucosaAncla + (effect(events, minuto, factorSensibilidad, gramosPorUnidad, model, horizon, multiplicadorHidratos, multiplicadorInsulina) - efectoInicial) + correccionEjercicio(minuto) + inercia;
       prevision.push({ t: minuto, g: Math.max(0, Math.round(glucosaPrevista * 10) / 10) });
     }
     episodio.ctx = {
@@ -661,7 +767,7 @@ export function analyzeDay(day: DayRecord, ajustes: Settings, foods: Food[], fit
             `Esto no es un aviso médico: si dudas de la glucemia real, mide.`
           : `${comida.name}: con los datos anotados el modelo bajaría de ${PRED_MIN_PLAUSIBLE} mg/dL (≈ ${episodio.rawNadir}), algo que no coincide con lo que se ha medido, así que no se dibuja ni se avisa con esa cifra. ` +
             `Lo más probable es que el factor de sensibilidad (sale de la insulina diaria total) o la relación raciones/unidades de Ajustes no encajen con cómo responde el niño, o que falte anotar algún hidrato. ` +
-            `Esto no es un aviso médico: manda la glucemia real, y si la tendencia del monitor es descendente, mide.`,
+            `Esto no es un aviso médico: manda la glucemia real, y si la tendencia del sensor es descendente, mide.`,
       });
       result.episodes.push(episodio);
       continue;
@@ -679,8 +785,7 @@ export function analyzeDay(day: DayRecord, ajustes: Settings, foods: Food[], fit
 
     // --- Fiabilidad ---
     const mealIssues = events.issues.filter((aviso) => aviso.mealId === comida.injectionId);
-    const exercise = exerciseNear(day, minutoAncla, horizon);
-    let penalizacion = mealIssues.length + (exercise ? 1 : 0) + (episodio.iobStart > 2 ? 1 : 0);
+    let penalizacion = mealIssues.length + (actividadesAfectan.length ? 1 : 0) + (episodio.iobStart > 2 ? 1 : 0);
     if (comida.items.length === 0 && (comida.before.units ?? 0) > 0) penalizacion += 1;
     episodio.confidence = penalizacion === 0 ? 'alta' : penalizacion === 1 ? 'media' : 'baja';
 
@@ -784,12 +889,25 @@ export function analyzeDay(day: DayRecord, ajustes: Settings, foods: Food[], fit
       });
     }
 
-    // R7 · ejercicio cerca (el modelo no lo incluye)
-    if (exercise) {
+    // R7 · ejercicio cerca: si ya se ha aprendido su efecto se incorpora a la curva; si no, se avisa de que el modelo no lo incluye
+    if (actividadesAfectan.length) {
+      const instanteEfecto = Math.min(horizon, minutoAncla + 240);
+      const incorporado = !!ajusteEjercicio;
+      const efecto = incorporado ? Math.round(correccionEjercicio(instanteEfecto)) : null;
+      const aprendido = fit?.exercise;
+      const observaciones = aprendido?.episodes ?? 0;
+      const faltanDatos = !aprendido || aprendido.episodes < EJERCICIO_MIN_EPISODIOS || aprendido.activities < EJERCICIO_MIN_ACTIVIDADES || aprendido.points < EJERCICIO_MIN_PUNTOS;
+      episodio.ejercicio = { actividades: actividadesAfectan, incorporado, observaciones, efecto, efectoT: instanteEfecto };
+      const lista = actividadesAfectan.map((actividad) => `${actividad.tipo}, ${formatearHora(actividad.inicio)}–${formatearHora(actividad.fin)}${actividad.finSupuesto ? ' (hora de fin supuesta)' : ''}`).join('; ');
+      const alcance = `Ha habido actividad física (${lista}) en el intervalo que afecta a esta comida (${comida.name}).`;
       recomendaciones.push({
         level: 'atencion',
         code: 'ejercicio',
-        text: `Hubo o hay ${exercise.toLowerCase()} cerca de esta comida: el ejercicio suele aumentar el riesgo de bajadas (también horas después) y el modelo no lo incluye, por lo que esta previsión es menos fiable.`,
+        text: incorporado
+          ? `${alcance} Se han incorporado estos datos a la curva prevista tras ${observaciones} observaciones de comidas con ejercicio (efecto estimado ≈ ${(efecto as number) > 0 ? '+' : ''}${efecto} mg/dL hacia las ${formatearHora(instanteEfecto)}). Es una estimación aprendida, no una medida: el ejercicio puede aumentar el riesgo de bajadas también horas después, así que ante cualquier duda, mide.`
+          : faltanDatos
+            ? `${alcance} Todavía no hay suficientes observaciones (${observaciones} comidas con ejercicio y ${aprendido?.activities ?? 0} actividades distintas; hacen falta ${EJERCICIO_MIN_EPISODIOS} y ${EJERCICIO_MIN_ACTIVIDADES}) para incorporarlo a la curva, así que esta previsión no lo incluye y es menos fiable. El ejercicio suele aumentar el riesgo de bajadas, también horas después.`
+            : `${alcance} Hay ${observaciones} comidas con ejercicio, pero todavía no se ve un efecto claro y constante que mejore la previsión, así que no se incorpora a la curva y esta previsión es menos fiable. El ejercicio suele aumentar el riesgo de bajadas, también horas después.`,
       });
     }
 
@@ -954,4 +1072,3 @@ export function sensitivityFactor(dailyRapid: number, dailyLenta: number, rule: 
 export function carbRatioHint(total: number): number | null {
   return total > 0 ? Math.round((500 / total) * 10) / 10 : null;
 }
-
