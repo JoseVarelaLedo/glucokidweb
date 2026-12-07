@@ -5,6 +5,8 @@ import { LibreCsvError, LibreParse, MAX_CSV_BYTES, decodeCsv, parseLibreCsv } fr
 import { mergeSeries, seriesByDay } from '../core/libre-import';
 import { formatearNumero, fechaDeHoy } from '../core/util';
 
+const formatoDiaMesAnio = (fecha: string): string => `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}/${fecha.slice(0, 4)}`;
+
 interface Preview {
   parse: LibreParse;
   series: Map<string, number[]>;
@@ -12,11 +14,7 @@ interface Preview {
   readings: number;
   added: number;
   changed: number;
-  /** Fechas con un evento del sensor que todavía no están anotadas como cambio de sensor. */
-  events: string[];
 }
-
-const formatoDiaMesAnio = (fecha: string): string => `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}/${fecha.slice(0, 4)}`;
 
 /**
  * Importa el CSV que se descarga de la web del sensor (FreeStyle Libre / LibreView) y lo guarda como serie continua de cada día,
@@ -30,7 +28,7 @@ const formatoDiaMesAnio = (fecha: string): string => `${fecha.slice(8, 10)}/${fe
       <h3>Importar datos del sensor</h3>
       <p class="muted small">
         Descarga el CSV de glucosa desde la web del sensor y súbelo aquí (por ejemplo una vez por semana). Las lecturas continuas se
-        guardan en cada día y aparecen en su gráfica y en sus instantáneas, y sirven además para emparejar cada capilar con el sensor (pestaña Sensor). Las mediciones que anotas a mano no se tocan.
+        guardan en cada día y aparecen en su gráfica y en sus instantáneas, y sirven además para emparejar cada capilar con el sensor (pestaña Sensor). Las mediciones que anotas a mano no se tocan. Los cambios de sensor no se leen del archivo: se anotan a mano más abajo.
       </p>
       <div class="row gap">
         <label class="btn small primary file-btn" for="sensor-file">{{ busy() ? 'Leyendo…' : 'Elegir archivo CSV…' }}</label>
@@ -66,21 +64,8 @@ const formatoDiaMesAnio = (fecha: string): string => `${fecha.slice(8, 10)}/${fe
             @if (vistaPrevia.parse.unit === 'mmol/L') { Valores convertidos de mmol/L a mg/dL. }
           </p>
 
-          @if (vistaPrevia.events.length) {
-            <fieldset class="sensor-events">
-              <legend>Eventos del sensor en el archivo</legend>
-              <p class="muted small">
-                Pueden ser arranques o cambios de sensor, pero el archivo no lo dice con certeza. Marca solo los que sepas que fueron un
-                cambio de sensor para anotarlos en la pestaña Sensor.
-              </p>
-              @for (evento of vistaPrevia.events; track evento) {
-                <label class="check"><input type="checkbox" [checked]="picked().has(evento)" (change)="toggle(evento)" /> {{ formatoFecha(evento) }}</label>
-              }
-            </fieldset>
-          }
-
           <div class="row gap">
-            <button type="button" class="btn primary" [disabled]="busy() || (!vistaPrevia.added && !vistaPrevia.changed && !picked().size)" (click)="apply()">
+            <button type="button" class="btn primary" [disabled]="busy() || (!vistaPrevia.added && !vistaPrevia.changed)" (click)="apply()">
               {{ busy() ? 'Importando…' : 'Importar' }}
             </button>
             <button type="button" class="btn ghost" [disabled]="busy()" (click)="clear()">Cancelar</button>
@@ -99,25 +84,13 @@ export class SensorImport {
   protected readonly error = signal('');
   protected readonly done = signal('');
   protected readonly preview = signal<Preview | null>(null);
-  protected readonly picked = signal<ReadonlySet<string>>(new Set());
   protected readonly formatoNumero = formatearNumero;
   protected readonly formatoFecha = formatoDiaMesAnio;
   protected readonly hasPreview = computed(() => this.preview() !== null);
 
   protected clear(): void {
     this.preview.set(null);
-    this.picked.set(new Set());
   }
-
-  protected toggle(fecha: string): void {
-    this.picked.update((seleccion) => {
-      const nuevaSeleccion = new Set(seleccion);
-      if (nuevaSeleccion.has(fecha)) nuevaSeleccion.delete(fecha);
-      else nuevaSeleccion.add(fecha);
-      return nuevaSeleccion;
-    });
-  }
-
   protected async onFile(evento: Event): Promise<void> {
     const input = evento.target as HTMLInputElement;
     const file = input.files?.[0];
@@ -150,8 +123,6 @@ export class SensorImport {
         added += fusion.added;
         changed += fusion.changed;
       }
-      const known = new Set(this.data.settings().sensors ?? []);
-      const today = fechaDeHoy();
       this.preview.set({
         parse,
         series,
@@ -159,7 +130,6 @@ export class SensorImport {
         readings,
         added,
         changed,
-        events: parse.eventDates.filter((fecha) => fecha <= today && !known.has(fecha)),
       });
     } catch (error) {
       this.error.set(error instanceof LibreCsvError ? error.message : 'No se ha podido leer el archivo. ' + (error instanceof Error ? error.message : ''));
@@ -175,21 +145,12 @@ export class SensorImport {
     this.error.set('');
     try {
       const resultado = await this.data.importSensor(vistaPrevia.series);
-      const sensors = [...this.picked()];
-      if (sensors.length) {
-        const list = [...new Set([...(this.data.settings().sensors ?? []), ...sensors])].sort();
-        this.data.settings.update((ajustes) => ({ ...ajustes, sensors: list }));
-        await this.data.saveSettings(this.data.settings());
-      }
       // el informe y las bandas usan este historial: se refresca para que incluya lo recién importado
-      if (resultado.added || resultado.changed || sensors.length) void this.calib.reload();
+      if (resultado.added || resultado.changed) void this.calib.reload();
       this.done.set(
         resultado.added || resultado.changed
-          ? `Importadas ${formatearNumero(resultado.added + resultado.changed, 0)} lecturas en ${resultado.days} ${resultado.days === 1 ? 'día' : 'días'}.` +
-              (sensors.length ? ` ${sensors.length} ${sensors.length === 1 ? 'cambio' : 'cambios'} de sensor anotado${sensors.length === 1 ? '' : 's'}.` : '')
-          : sensors.length
-            ? `Anotados ${sensors.length} cambio${sensors.length === 1 ? '' : 's'} de sensor. No había lecturas nuevas.`
-            : 'No había nada nuevo que importar.',
+          ? `Importadas ${formatearNumero(resultado.added + resultado.changed, 0)} lecturas en ${resultado.days} ${resultado.days === 1 ? 'día' : 'días'}.`
+          : 'No había nada nuevo que importar.',
       );
       this.clear();
       this.imported.emit();
