@@ -75,8 +75,35 @@
       </section>
     }
 
+    @if (!hayRecomendacionesDeAlimentos()) {
+      <section class="card">
+        <h3>Alimentos: todavía sin recomendaciones</h3>
+        @if (resumen.comidasConAlimentos === 0) {
+          <p class="muted">No hay comidas con alimentos anotados en los días de los que se aprende.</p>
+        } @else {
+          <p class="muted">
+            Hay {{ resumen.comidasConAlimentos }} {{ resumen.comidasConAlimentos === 1 ? 'comida' : 'comidas' }} con alimentos y {{ resumen.comidasValoradas }} con una glucemia posterior para saber cómo {{ resumen.comidasConAlimentos === 1 ? 'fue' : 'fueron' }}.
+            Para recomendar evitar un alimento, tiene que haberse tomado al menos 4 veces en 3 días distintos y salir claramente peor que el resto.
+          </p>
+        }
+      </section>
+    }
+    @if (resumen.indiciosDeAlimentos.length) {
+      <section class="card">
+        <h3>Alimentos a vigilar (sin confirmar)</h3>
+        <p class="muted small">Han coincidido con subidas o bajadas pocas veces: puede ser casualidad.</p>
+        @for (indicio of resumen.indiciosDeAlimentos; track indicio.id) {
+          <article class="recomendacion">
+            <h4>{{ indicio.titulo }}</h4>
+            <p>{{ indicio.consejo }}</p>
+            <p class="muted small">{{ indicio.motivo }}</p>
+          </article>
+        }
+      </section>
+    }
+
     @if (gruposAprendidos().length) {
-      <details class="recomendaciones-aprendidas">
+      <details class="recomendaciones-aprendidas" open>
         <summary>Otras recomendaciones aprendidas ({{ resumen.otrasAprendidas.length }})</summary>
         <ng-container *ngTemplateOutlet="listaDeRecomendaciones; context: { $implicit: gruposAprendidos() }" />
       </details>

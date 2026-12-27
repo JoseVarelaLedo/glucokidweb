@@ -91,6 +91,10 @@ export class Recomendaciones {
   });
   protected readonly gruposDelPeriodo = computed(() => agruparPorCategoria(this.resumen()?.delPeriodo ?? []));
   protected readonly gruposAprendidos = computed(() => agruparPorCategoria(this.resumen()?.otrasAprendidas ?? []));
+  protected readonly hayRecomendacionesDeAlimentos = computed(() => {
+    const resumen = this.resumen();
+    return !!resumen && [...resumen.delPeriodo, ...resumen.otrasAprendidas].some((recomendacion) => recomendacion.categoria === 'alimentos' || recomendacion.categoria === 'combinaciones');
+  });
   protected readonly ajusteDelModelo = this.calibracion.fit;
 
   constructor() {

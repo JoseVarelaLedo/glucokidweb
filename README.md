@@ -346,6 +346,8 @@ por su nombre (alarga la absorción en la curva prevista): si lo renombras, actu
   - temas para llevar a la consulta. **Nunca se recomienda cambiar una dosis de insulina.**
 - **Cuándo recomienda algo**: al menos 4 casos en 3 días distintos y 3 picos. Los alimentos, las rutinas, la hora de la actividad y las noches se comparan además con el resto de casos (prueba exacta de Fisher; en las tres primeras, con corrección de Benjamini–Hochberg al 10 % por hacer muchas comparaciones).
   El suplemento, las horas a vigilar y los rebotes se señalan solo por frecuencia.
+- **Alimentos**: se valoran en cada comida y en todas juntas (comparando solo con los momentos del día en los que se ha tomado ese alimento). La medición de antes de la comida siguiente cuenta como resultado, y la cena se sigue después de medianoche.
+  Con 2 o 3 coincidencias se enseñan aparte, en «Alimentos a vigilar (sin confirmar)»: pueden ser casualidad y no se recomienda evitarlos. Si no hay ninguna recomendación, la pantalla dice cuántas comidas se han podido valorar.
 - **Modelos**: la previsión ajustada a cada persona, con la corrección de TensorFlow si está activa, indica si la glucemia se apartó de lo que ya explican las raciones y la insulina. Si no se apartó, se recomienda revisar la cantidad y no evitar el alimento.
 - Los avisos sobre empezar la actividad por debajo de 90 mg/dL o por encima de 270 (cetonas) son referencias generales de las [guías pediátricas de ejercicio EASD/ISPAD de 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7702152), no algo aprendido.
 - Son coincidencias, no causas: también influyen la dosis, el estrés, la enfermedad o lo que no se ha anotado.
