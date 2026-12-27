@@ -6,6 +6,7 @@ import { DataService } from './core/data.service';
 import { CalcService } from './core/calc.service';
 import { LayoutService } from './core/layout.service';
 import { PushService } from './core/push.service';
+import { SensorExpiryService } from './core/sensor-expiry.service';
 import { UsersService } from './core/users.service';
 import { Login } from './pages/login/login';
 import { Join } from './pages/unirse/join';
@@ -24,6 +25,7 @@ export class App implements OnInit {
   protected readonly layout = inject(LayoutService);
   protected readonly users = inject(UsersService);
   protected readonly alerts = inject(AlertsService);
+  protected readonly sensorExpiry = inject(SensorExpiryService);
   private readonly push = inject(PushService);
   private readonly calc = inject(CalcService);
   private readonly router = inject(Router);
@@ -58,6 +60,9 @@ export class App implements OnInit {
       if (ready) {
         this.alerts.start();
         void this.push.refresh();
+        // aviso de caducidad del sensor: se recalcula la fecha y, si procede, se notifica una vez al día
+        this.sensorExpiry.refresh();
+        void this.sensorExpiry.notify();
       } else this.alerts.stop();
     });
   });

@@ -115,6 +115,15 @@
               }
             </section>
           }
+          @if (sensorExpiry.notice(); as avisoSensor) {
+            <section class="alerts" role="alert" aria-label="Caducidad del sensor">
+              <div class="alert-item">
+                <span class="alert-ic" aria-hidden="true">⏰</span>
+                <span class="alert-txt">{{ avisoSensor.text }}</span>
+                <button type="button" class="icon-btn" (click)="sensorExpiry.dismiss()" aria-label="Cerrar aviso">×</button>
+              </div>
+            </section>
+          }
           <router-outlet />
         }
       }
