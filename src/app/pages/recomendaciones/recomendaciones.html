@@ -1,0 +1,111 @@
+<ng-template #listaDeRecomendaciones let-grupos>
+  @for (grupo of grupos; track grupo.titulo) {
+    <section class="card">
+      <h3>{{ grupo.titulo }}</h3>
+      @for (recomendacion of grupo.recomendaciones; track recomendacion.id) {
+        <article class="recomendacion" [class]="'recomendacion ' + recomendacion.nivel">
+          <h4><span aria-hidden="true">{{ iconoDe(recomendacion.nivel) }}</span> {{ recomendacion.titulo }}</h4>
+          <p>{{ recomendacion.consejo }}</p>
+          <p class="muted small">{{ recomendacion.motivo }}</p>
+          <p class="chips">
+            <span class="chip">{{ recomendacion.confianza === 'alta' ? 'Se repite con claridad' : 'Aún con pocos casos' }}</span>
+            @if (recomendacion.casosEnPeriodo > 0) {
+              <span class="chip">{{ recomendacion.casosEnPeriodo }} {{ recomendacion.casosEnPeriodo === 1 ? 'caso' : 'casos' }} {{ estePeriodo() }}</span>
+            }
+          </p>
+        </article>
+      }
+    </section>
+  }
+</ng-template>
+
+<div class="evo-wrap">
+  <h2 class="recomendaciones-titulo">Recomendaciones</h2>
+
+  <section class="notice" role="note" aria-label="Aviso médico">
+    <strong>Esto no es consejo médico.</strong> Son recomendaciones sin base médica, calculadas solo con los datos anotados y los modelos estadísticos de la aplicación.
+    Para recomendaciones médicas, y antes de cambiar cualquier dosis, ponte en contacto con el equipo de endocrinología que lleva a la persona con diabetes.
+  </section>
+
+  <div class="view-tabs recomendaciones-periodos" role="tablist" aria-label="Periodo de las recomendaciones">
+    @for (opcion of periodosDisponibles; track opcion.clave) {
+      <button type="button" role="tab" [attr.aria-selected]="periodo() === opcion.clave" [class.on]="periodo() === opcion.clave" (click)="elegirPeriodo(opcion.clave)">{{ opcion.nombre }}</button>
+    }
+  </div>
+
+  <section class="card day-head">
+    <button type="button" class="icon-btn" (click)="desplazarPeriodo(-1)" [attr.aria-label]="'Anterior ' + nombrePeriodo()">‹</button>
+    <div class="date-btn static">
+      <strong>{{ etiquetaDelPeriodo() }}</strong>
+      <span class="muted">{{ esPeriodoActual() ? 'Sin terminar: puede cambiar' : 'Terminado' }}</span>
+    </div>
+    <button type="button" class="icon-btn" (click)="desplazarPeriodo(1)" [attr.aria-label]="'Siguiente ' + nombrePeriodo()" [disabled]="esPeriodoActual()">›</button>
+  </section>
+
+  @if (errorDeCarga()) {
+    <section class="card center pad">
+      <p class="error">{{ errorDeCarga() }}</p>
+      <button type="button" class="btn primary" (click)="reintentar()">Reintentar</button>
+    </section>
+  } @else if (cargando()) {
+    <p class="center muted pad" role="status">Analizando los registros…</p>
+  } @else if (resumen(); as resumen) {
+    <section class="card">
+      <h3>Lo que ha pasado</h3>
+      @for (hecho of resumen.hechos; track $index) {
+        <p [class]="'rec ' + hecho.nivel"><span class="rec-ic" aria-hidden="true">{{ iconoDe(hecho.nivel) }}</span> {{ hecho.texto }}</p>
+      }
+      @if (!resumen.periodoConDatos) {
+        <p class="muted">No hay glucemias anotadas {{ estePeriodo() }}.</p>
+      }
+    </section>
+
+    @if (gruposDelPeriodo().length) {
+      <ng-container *ngTemplateOutlet="listaDeRecomendaciones; context: { $implicit: gruposDelPeriodo() }" />
+    } @else {
+      <section class="card">
+        <h3>Sin recomendaciones para {{ estePeriodo() }}</h3>
+        <p class="muted">
+          @if (gruposAprendidos().length) {
+            Nada de lo ocurrido coincide con las pautas aprendidas hasta ahora.
+          } @else {
+            Todavía no se repite nada con la claridad suficiente para recomendarlo. Con más días anotados irán apareciendo.
+          }
+        </p>
+      </section>
+    }
+
+    @if (gruposAprendidos().length) {
+      <details class="recomendaciones-aprendidas">
+        <summary>Otras recomendaciones aprendidas ({{ resumen.otrasAprendidas.length }})</summary>
+        <ng-container *ngTemplateOutlet="listaDeRecomendaciones; context: { $implicit: gruposAprendidos() }" />
+      </details>
+    }
+
+    @if (resumen.datosQueFaltan.length) {
+      <section class="card">
+        <h3>Para que aprenda mejor</h3>
+        <p class="muted">Conviene anotar:</p>
+        <ul>
+          @for (dato of resumen.datosQueFaltan; track dato) {
+            <li>{{ dato }}</li>
+          }
+        </ul>
+      </section>
+    }
+
+    <details class="card">
+      <summary>Cómo se calcula</summary>
+      <p class="muted small">
+        Se han valorado {{ resumen.comidasValoradas }} comidas y {{ resumen.actividadesValoradas }} actividades de {{ resumen.diasConDatos }} días con datos:
+        {{ periodo() === 'anio' ? 'los del año, o los últimos 90 días si el año acaba de empezar' : 'los 90 días hasta el final del periodo' }}.
+        Algo solo se recomienda si se repite al menos 4 veces en 3 días distintos y es difícil que sea casualidad.
+      </p>
+      <p class="muted small">
+        Modelo predictivo: {{ ajusteDelModelo().active ? 'ajustado con ' + ajusteDelModelo().episodes + ' comidas con sensor' : 'con los valores de Ajustes, todavía sin comidas con sensor suficientes para ajustarlo' }}.
+        Corrección con TensorFlow: {{ correccionTensorFlow.active() ? 'activa' : 'no se está usando' }}.
+      </p>
+      <p class="muted small">Son coincidencias, no causas: también influyen la dosis, el estrés, la enfermedad o lo que no se ha anotado. <a routerLink="/registro">Ir al registro</a></p>
+    </details>
+  }
+</div>

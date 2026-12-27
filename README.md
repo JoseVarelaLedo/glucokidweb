@@ -76,6 +76,7 @@ si tienes dudas, hazlo **privado**.
 - `core/evolution.ts` estadísticas y tendencia por semana, mes y año.
 - `core/calibration.ts` y `core/calibration.service.ts` fiabilidad del sensor frente a las glucemias capilares.
 - `core/food-patterns.ts` alimentos que se repiten con subidas o bajadas de glucemia.
+- `core/recommendations.ts` recomendaciones al terminar el día, la semana, el mes o el año; pantalla `pages/recomendaciones`.
 - `core/predictor-eval.ts` (precisión de la previsión y bandas de incertidumbre), `core/agp.ts` (informe: tiempo en rango, GMI, CV, AGP), `core/overnight.ts` (noches y ayunas) y
   `core/analysis.service.ts`; pantallas `shared/report.ts` y `shared/glucose-profile.ts`.
 - `core/exercise-fit.ts` aprendizaje del efecto del ejercicio físico sobre la curva prevista (se enlaza desde `core/model-fit.ts`).
@@ -88,7 +89,7 @@ si tienes dudas, hazlo **privado**.
 - `core/util.ts` utilidades de fechas; aquí está `CLOSE_GRACE_HOURS` (margen de cierre de los días).
 - `shared/` componentes reutilizables: selector de alimentos (`food-picker`), instantánea de un día cerrado (`day-snapshot`),
   curva del día (`day-curve`, `glucose-chart`), evolución (`evolution`) y fiabilidad del sensor (`monitor-panel`, `monitor-hint`).
-- `pages/` registro, calculadora, alimentos, docs, usuarios, ajustes.
+- `pages/` registro, recomendaciones, calculadora, alimentos, docs, usuarios, ajustes.
 - Guías: `COMPARTIR-NINO.md` (varias cuentas para un niño), `NUEVO-NINO.md` (añadir un niño y cómo se identifica), `PUSH.md`, `GITHUB-NETLIFY.md`, `MIGRACION.md`.
 - `scripts/write-config.mjs` genera los ficheros de configuración propios desde variables de entorno.
 - `netlify/functions/` función que envía los avisos push.
@@ -331,6 +332,23 @@ por su nombre (alarga la absorción en la curva prevista): si lo renombras, actu
 - Aparece en el botón **«Buscar patrones en los últimos 14 días»** (junto a la curva del día) y en la tarjeta **«Alimentos y glucemia»** de Semana, Mes y Año.
   Con pocos días suele no haber suficientes repeticiones: en el mes y el año se ve más.
 - Son **pistas, no causas**: influyen la dosis, la cantidad, la hora, el ejercicio y con qué se combina el alimento. Es informativo y no sustituye al equipo médico.
+
+### Recomendaciones (sección «Consejos»)
+
+- Cálculo en `core/recommendations.ts`. Se abre desde el menú, desde el final del día (*Registro → Día*) o desde *Semana, Mes y Año*. Por defecto muestra el último periodo terminado (el día de hoy, a partir de las 20:00) y, en *Año*, el actual.
+- El **aviso** de que no tienen base médica y de que hay que consultar al equipo de endocrinología está siempre visible.
+- Se aprende de los **90 días** hasta el final del periodo (en *Año*, del año entero, con un mínimo de 90 días). Primero salen las pautas con algún caso en el periodo; el resto queda en «Otras recomendaciones aprendidas».
+- **Qué recomienda**:
+  - alimentos que conviene evitar en una comida concreta, y combinaciones que van peor que cada alimento por separado;
+  - suplemento antes o después de la actividad según la glucemia al empezar (el momento sale de cuándo llegan las bajadas; la **cantidad no se dice nunca**);
+  - a qué horas conviene menos actividad, si viene bien moverse después de una comida y si hay más bajadas la noche siguiente;
+  - raciones por comida (nunca por debajo de las previstas en *Ajustes*), espera entre la insulina y la comida (solo con 100 mg/dL o más y sin bajar), rebotes tras una bajada y horas en las que se repiten las bajadas o las subidas;
+  - temas para llevar a la consulta. **Nunca se recomienda cambiar una dosis de insulina.**
+- **Cuándo recomienda algo**: al menos 4 casos en 3 días distintos y 3 picos. Los alimentos, las rutinas, la hora de la actividad y las noches se comparan además con el resto de casos (prueba exacta de Fisher; en las tres primeras, con corrección de Benjamini–Hochberg al 10 % por hacer muchas comparaciones).
+  El suplemento, las horas a vigilar y los rebotes se señalan solo por frecuencia.
+- **Modelos**: la previsión ajustada a cada persona, con la corrección de TensorFlow si está activa, indica si la glucemia se apartó de lo que ya explican las raciones y la insulina. Si no se apartó, se recomienda revisar la cantidad y no evitar el alimento.
+- Los avisos sobre empezar la actividad por debajo de 90 mg/dL o por encima de 270 (cetonas) son referencias generales de las [guías pediátricas de ejercicio EASD/ISPAD de 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7702152), no algo aprendido.
+- Son coincidencias, no causas: también influyen la dosis, el estrés, la enfermedad o lo que no se ha anotado.
 
 ### Previsión medida y bandas de incertidumbre
 

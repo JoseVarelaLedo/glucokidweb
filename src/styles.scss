@@ -237,8 +237,8 @@ small,
     flex-direction: column;
     align-items: center;
     gap: 2px;
-    padding: 8px 4px 9px;
-    font-size: 0.74rem;
+    padding: 8px 1px 9px;
+    font-size: 0.66rem; // con seis o siete secciones, los nombres largos no caben a más tamaño
     font-weight: 600;
     color: var(--muted);
     text-decoration: none;
@@ -2278,5 +2278,52 @@ input[type='range'] {
   .obs-title {
     margin: 0 0 4px;
     font-size: 1rem;
+  }
+}
+
+/* ---------------- recomendaciones ---------------- */
+.recomendaciones-titulo {
+  margin: 0;
+}
+.view-tabs.recomendaciones-periodos {
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 0;
+}
+.recomendacion {
+  border-left: 4px solid var(--line);
+  padding: 2px 0 2px 12px;
+  margin-top: 14px;
+  &.alerta {
+    border-left-color: var(--c-hipo);
+  }
+  &.atencion {
+    border-left-color: var(--c-alta);
+  }
+  &.ok {
+    border-left-color: var(--c-estable);
+  }
+  h4 {
+    margin: 0;
+    font-size: 1rem;
+    color: var(--text);
+    text-transform: none;
+    letter-spacing: normal;
+  }
+  p {
+    margin: 4px 0 0;
+  }
+}
+.recomendaciones-aprendidas {
+  display: grid;
+  gap: 12px;
+  > summary {
+    cursor: pointer;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    font-weight: 700;
+  }
+  > .card {
+    margin-top: 12px;
   }
 }

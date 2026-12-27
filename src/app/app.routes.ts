@@ -12,6 +12,7 @@ export const routes: Routes = [
   { path: 'registro', title: 'Registro · GlucoKid', loadComponent: () => import('./pages/registro/registro').then((modulo) => modulo.Registro) },
   { path: 'calculadora', title: 'Calculadora · GlucoKid', loadComponent: () => import('./pages/calculadora/calculadora').then((modulo) => modulo.Calculadora) },
   { path: 'alimentos', title: 'Alimentos · GlucoKid', loadComponent: () => import('./pages/alimentos/alimentos').then((modulo) => modulo.Alimentos) },
+  { path: 'recomendaciones', title: 'Recomendaciones · GlucoKid', loadComponent: () => import('./pages/recomendaciones/recomendaciones').then((modulo) => modulo.Recomendaciones) },
   { path: 'docs', title: 'Documentación · GlucoKid', loadComponent: () => import('./pages/docs/docs-list').then((modulo) => modulo.DocsList) },
   { path: 'docs/:slug', title: 'Documento · GlucoKid', loadComponent: () => import('./pages/docs/doc-view').then((modulo) => modulo.DocView) },
   { path: 'ajustes', title: 'Ajustes · GlucoKid', loadComponent: () => import('./pages/ajustes/ajustes').then((modulo) => modulo.Ajustes) },

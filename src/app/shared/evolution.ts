@@ -1,4 +1,5 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { DataService } from '../core/data.service';
 import {
   Bucket,
@@ -33,6 +34,7 @@ const formatoSinDecimales = (valor: number | null): string => (valor === null ? 
  */
 @Component({
   selector: 'app-evolution',
+  imports: [RouterLink],
   template: `
     <section class="card day-head">
       <button type="button" class="icon-btn" (click)="shift(-1)" [attr.aria-label]="'Anterior ' + unit()">‹</button>
@@ -74,6 +76,8 @@ const formatoSinDecimales = (valor: number | null): string => (valor === null ? 
               <p class="muted small">{{ trend().inside }}</p>
             }
           </section>
+
+          <a class="btn" routerLink="/recomendaciones" [queryParams]="{ periodo: period(), fecha: anchor() }">Ver recomendaciones</a>
 
           <!-- Indicadores -->
           <section class="evo-kpis" aria-label="Resumen del periodo">
