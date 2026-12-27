@@ -82,7 +82,7 @@ si tienes dudas, hazlo **privado**.
 - `core/sensor-expiry.ts` y `core/sensor-expiry.service.ts` aviso de caducidad del sensor (banner en `app.html`).
 - `core/libre-csv.ts` (lectura del CSV del sensor) y `core/libre-import.ts` (serie por día, unión sin duplicados, estadísticas); `shared/sensor-import.ts` es la pantalla de importación.
 - `shared/food-calendar.ts` calendario de cada alimento (días en los que se ha tomado), dentro de la pantalla de *Alimentos*.
-- `core/records-csv.ts` (lectura y validación del CSV de anotaciones), `shared/records-import.ts` (pantalla de importación, en *Ajustes*) y `public/plantilla-glucokid.xlsx` (plantilla de Excel).
+- `core/records-xlsx.ts` (Excel mensual: lectura y plantilla con el catálogo), `core/xlsx-zip.ts` (abrir y escribir `.xlsx` sin librerías), `core/records-csv.ts` (validación, y CSV de la plantilla anterior), `shared/records-import.ts` (pantalla de importación, en *Ajustes*) y `public/plantilla-glucokid.xlsx` (plantilla de Excel).
 - `core/foods-io.ts` importación y exportación del catálogo de alimentos en JSON.
 - `core/stores.ts` almacenamiento local y Firestore (`days/{fecha}`, `config/settings`, `config/foods`).
 - `core/util.ts` utilidades de fechas; aquí está `CLOSE_GRACE_HOURS` (margen de cierre de los días).
@@ -238,13 +238,14 @@ por su nombre (alarga la absorción en la curva prevista): si lo renombras, actu
 
 ### Importar anotaciones desde Excel (sin JSON)
 
-- Pensado para quien no es programador: *Ajustes → Importar anotaciones desde Excel*. Se descarga la **plantilla** (`public/plantilla-glucokid.xlsx`, con instrucciones, una hoja de ejemplo y listas desplegables),
-  se rellena en Excel y se guarda la hoja **Registro** como **CSV**; después se sube a la aplicación. Se entiende el CSV de Excel en español (punto y coma, coma decimal, fechas `05/11/2026`, UTF-8 o Windows-1252) y también el de coma o tabulador.
-- **Una fila por anotación**, con las columnas *Fecha, Momento, Tipo, Hora, Hora fin, Glucemia, Flecha, Unidades, Origen, Alimento o actividad, Raciones, Nota*. Tipos de fila:
-  **Insulina** (hora, glucemia, flecha y unidades al administrar), **Alimento** (alimento y raciones; la hora de la primera fila es la de empezar a comer), **Fin de comida** (hora, glucemia, flecha),
-  **Intermedia** (tras qué administración, hora, glucemia, flecha, origen **Capilar o Sensor**, nota y raciones extra; «Antes del desayuno» para madrugada) y **Actividad** (tipo, hora de inicio y fin, incidencia).
+- Pensado para quien copia de una libreta: *Ajustes → Importar anotaciones desde Excel → Descargar plantilla del mes*. El Excel tiene **una pestaña por día (1 a 31)** con el esqueleto completo:
+  mediciones antes del desayuno, cinco comidas (pinchazo, hasta 8 alimentos con raciones, fin de comida y 8 mediciones posteriores), insulina lenta y 4 actividades físicas. El mes y el año se eligen una sola vez, en «Inicio».
+- Al descargarla, la aplicación pone en el desplegable los alimentos del catálogo actual y los nombres de las administraciones de Ajustes (caben 5 de rápida y 1 lenta; si hay más, se avisa).
+- El Excel se sube **tal cual, sin pasar por CSV**. Los días vacíos se ignoran. Lo ocurrido después de medianoche se anota en el día siguiente, en «Antes del desayuno».
+- Se sigue admitiendo el **CSV de la plantilla anterior** (una fila por anotación).
+- Las casillas tienen posición fija: si se cambia el diseño del Excel hay que cambiar también las constantes de `core/records-xlsx.ts`.
 - Los alimentos se reconocen con el catálogo de *Alimentos*; si no están, se guardan tal como se escriben (cuentan como se anotan) y la vista previa los lista.
-- **Vista previa antes de importar**: filas leídas, días listos, días que ya tienen anotaciones y días con errores (con la fila y el motivo: fecha, hora, glucemia fuera de 20–600, unidades por encima del máximo de la administración, momento o flecha desconocidos…).
+- **Vista previa antes de importar**: filas leídas, días listos, días que ya tienen anotaciones y días con errores (con la pestaña o la fila y el motivo: fecha, hora, glucemia fuera de 20–600, unidades por encima del máximo de la administración, momento o flecha desconocidos…).
   Un día con algún error **no se importa entero**, para no dejar días a medias. Los avisos (unidades que no son múltiplo del paso, falta de raciones…) se importan igualmente.
 - **Los días que ya tienen anotaciones no se tocan** por defecto; se pueden reemplazar marcando una casilla y confirmando. La serie continua del sensor del día se conserva siempre.
 - Límites: 5000 filas y 366 días por archivo; no se admiten fechas futuras. Es una lectura por día del archivo (para saber si ya tiene datos) y una escritura por día importado.

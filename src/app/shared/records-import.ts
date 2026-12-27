@@ -3,7 +3,8 @@ import { CalibrationService } from '../core/calibration.service';
 import { DataService } from '../core/data.service';
 import { dayMark } from '../core/glucose';
 import { MAX_CSV_BYTES, decodeCsv } from '../core/libre-csv';
-import { ResultadoLectura, construirDia, leerAnotaciones } from '../core/records-csv';
+import { ProblemaFila, ResultadoLectura, construirDia, leerAnotaciones } from '../core/records-csv';
+import { leerExcelMensual, personalizarPlantilla, repartirAdministraciones } from '../core/records-xlsx';
 import { fechaDeHoy } from '../core/util';
 
 interface Vista {
@@ -18,7 +19,8 @@ interface Vista {
 const formatoDiaMesAnio = (fecha: string): string => `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}/${fecha.slice(0, 4)}`;
 
 /**
- * Importa anotaciones desde la plantilla de Excel guardada como CSV. Muestra una vista previa y, por defecto, solo importa los días que
+ * Importa anotaciones desde el Excel mensual (una pestaña por día) y lo da a descargar con el catálogo de alimentos y las administraciones actuales.
+ * También admite el CSV de la plantilla anterior. Muestra una vista previa y, por defecto, solo importa los días que
  * aún no tienen anotaciones; los que ya tienen se saltan (se pueden reemplazar marcando la casilla, con confirmación).
  * No dispara avisos a los demás cuidadores: son anotaciones antiguas.
  */
@@ -28,14 +30,17 @@ const formatoDiaMesAnio = (fecha: string): string => `${fecha.slice(8, 10)}/${fe
     <section class="card records-import">
       <h3>Importar anotaciones desde Excel</h3>
       <p class="muted small">
-        Para pasar a la aplicación lo que se anotó en una hoja de cálculo: administraciones de insulina, comidas con sus raciones, fin de comida,
-        mediciones intermedias (capilar o sensor) y actividad física. Descarga la
-        <a href="plantilla-glucokid.xlsx" download>plantilla de Excel</a>, rellénala, guárdala como <strong>CSV (delimitado por comas o por punto y coma)</strong> y súbela aquí.
+        Para pasar a la aplicación lo que se anotó en papel. El Excel tiene <strong>una pestaña por cada día del mes</strong>, con sus comidas, mediciones, insulina lenta y
+        actividad física, y un desplegable con los alimentos de vuestro catálogo. Descárgalo, elige el mes y el año en la pestaña «Inicio», rellena los días, guárdalo y súbelo aquí tal cual.
         Antes de importar se muestra una vista previa y no se toca nada de lo que ya hay anotado, salvo que lo indiques.
       </p>
+      @if (fuera(); as nombres) {
+        <p class="muted small">En la plantilla no caben estas administraciones, que tendrás que anotar en la aplicación: {{ nombres }}.</p>
+      }
       <div class="row gap">
-        <label class="btn" for="records-file">Elegir archivo CSV…</label>
-        <input id="records-file" class="sr-only" type="file" accept=".csv,text/csv,text/plain" [disabled]="busy()" (change)="onFile($event)" />
+        <button type="button" class="btn" [disabled]="busy()" (click)="descargar()">Descargar plantilla del mes</button>
+        <label class="btn" for="records-file">Subir Excel relleno…</label>
+        <input id="records-file" class="sr-only" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" [disabled]="busy()" (change)="onFile($event)" />
       </div>
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
@@ -47,7 +52,7 @@ const formatoDiaMesAnio = (fecha: string): string => `${fecha.slice(8, 10)}/${fe
         <div class="io-preview" role="region" aria-label="Vista previa de la importación">
           <strong>{{ v.nombreArchivo }}</strong>
           <p>
-            {{ v.lectura.filas }} filas · {{ v.lectura.dias.length + v.lectura.diasConError.length }} días:
+            {{ v.lectura.filas }} anotaciones · {{ v.lectura.dias.length + v.lectura.diasConError.length }} días:
             <strong>{{ v.vacios.length }}</strong> listos para importar, <strong>{{ v.conDatos.length }}</strong> ya tienen anotaciones,
             <strong>{{ v.lectura.diasConError.length }}</strong> con errores.
           </p>
@@ -67,7 +72,7 @@ const formatoDiaMesAnio = (fecha: string): string => `${fecha.slice(8, 10)}/${fe
             <p class="error small"><strong>{{ v.lectura.errores.length }} {{ v.lectura.errores.length === 1 ? 'error' : 'errores' }}</strong> (esos días no se importan):</p>
             <ul class="error small">
               @for (problema of v.lectura.errores.slice(0, 30); track $index) {
-                <li>Fila {{ problema.fila }}{{ problema.fecha ? ' (' + formatoFecha(problema.fecha) + ')' : '' }}: {{ problema.mensaje }}</li>
+                <li>{{ dondeEsta(problema) }}: {{ problema.mensaje }}</li>
               }
               @if (v.lectura.errores.length > 30) {
                 <li>… y {{ v.lectura.errores.length - 30 }} más.</li>
@@ -79,7 +84,7 @@ const formatoDiaMesAnio = (fecha: string): string => `${fecha.slice(8, 10)}/${fe
               <summary class="muted small">{{ v.lectura.avisos.length }} {{ v.lectura.avisos.length === 1 ? 'aviso' : 'avisos' }} (se importa igualmente)</summary>
               <ul class="muted small">
                 @for (problema of v.lectura.avisos.slice(0, 50); track $index) {
-                  <li>Fila {{ problema.fila }}{{ problema.fecha ? ' (' + formatoFecha(problema.fecha) + ')' : '' }}: {{ problema.mensaje }}</li>
+                  <li>{{ dondeEsta(problema) }}: {{ problema.mensaje }}</li>
                 }
               </ul>
             </details>
@@ -105,7 +110,38 @@ export class RecordsImport {
   protected readonly done = signal('');
   protected readonly vista = signal<Vista | null>(null);
   protected readonly reemplazar = signal(false);
-  protected readonly formatoFecha = formatoDiaMesAnio;
+
+  /** Administraciones de Ajustes que no caben en la plantilla. */
+  protected fuera(): string {
+    return repartirAdministraciones(this.data.settings().injections).fuera.map((pauta) => pauta.name).join(', ');
+  }
+
+  protected dondeEsta(problema: ProblemaFila): string {
+    return (problema.lugar ?? `Fila ${problema.fila}`) + (problema.fecha ? ` (${formatoDiaMesAnio(problema.fecha)})` : '');
+  }
+
+  protected async descargar(): Promise<void> {
+    this.error.set('');
+    this.done.set('');
+    this.busy.set(true);
+    try {
+      const respuesta = await fetch('plantilla-glucokid.xlsx');
+      if (!respuesta.ok) throw new Error('No se encuentra la plantilla.');
+      const ajustes = this.data.settings();
+      const blob = await personalizarPlantilla(await respuesta.arrayBuffer(), this.data.foods(), ajustes.injections, ajustes.gramsPerRation || 10);
+      const enlace = document.createElement('a');
+      enlace.href = URL.createObjectURL(blob);
+      enlace.download = 'glucokid-mes.xlsx';
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      setTimeout(() => URL.revokeObjectURL(enlace.href), 2000);
+    } catch (error) {
+      this.error.set('No se ha podido preparar la plantilla. ' + (error instanceof Error ? error.message : ''));
+    } finally {
+      this.busy.set(false);
+    }
+  }
 
   protected clear(): void {
     this.vista.set(null);
@@ -139,7 +175,10 @@ export class RecordsImport {
     this.busy.set(true);
     try {
       const ajustes = this.data.settings();
-      const lectura = leerAnotaciones(decodeCsv(await archivo.arrayBuffer()), { injections: ajustes.injections, foods: this.data.foods(), doseStep: ajustes.doseStep || 0.5, hoy: fechaDeHoy() });
+      const contexto = { injections: ajustes.injections, foods: this.data.foods(), doseStep: ajustes.doseStep || 0.5, hoy: fechaDeHoy() };
+      const contenido = await archivo.arrayBuffer();
+      const esCsv = /\.(csv|txt)$/i.test(archivo.name);
+      const lectura = esCsv ? leerAnotaciones(decodeCsv(contenido), contexto) : await leerExcelMensual(contenido, contexto);
       if (!lectura.dias.length && !lectura.errores.length) {
         this.error.set('El archivo no trae anotaciones que importar.');
         return;

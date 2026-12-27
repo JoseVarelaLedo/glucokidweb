@@ -1,20 +1,21 @@
 /**
- * Importación de anotaciones desde la plantilla de Excel (guardada como CSV): insulina, comidas con sus raciones, fin de comida,
- * mediciones intermedias (capilar o sensor) y actividad física. Una fila por anotación.
+ * Lectura y validación de anotaciones. Las filas llegan del Excel mensual (una pestaña por día, ver `records-xlsx.ts`) o de un CSV con una fila por anotación: insulina, comidas con sus raciones, fin de comida,
+ * mediciones intermedias (capilar o sensor) y actividad física.
  *
  * Columnas (el orden da igual; las que sobren se ignoran): Fecha, Momento, Tipo, Hora, Hora fin, Glucemia, Flecha, Unidades, Origen,
- * Alimento o actividad, Raciones, Nota.
+ * Alimento o actividad, Raciones, Nota. Opcional, solo para actividades: Glucemia al acabar.
  *
  * Tipos de fila: «Insulina» (hora, glucemia, flecha y unidades al administrar), «Alimento» (alimento y raciones; la hora es la de empezar a comer),
  * «Fin de comida» (hora, glucemia, flecha), «Intermedia» (medición entre dos administraciones: origen Capilar o Sensor, nota, raciones extra) y
- * «Actividad» (tipo de actividad, hora de inicio y de fin, y nota como incidencia).
+ * «Actividad» (tipo de actividad, hora de inicio y de fin, glucemia y flecha al empezar, glucemia al acabar, raciones extra y nota como incidencia).
+ * «Empieza a comer» (solo la hora) equivale a poner la hora en la primera fila de alimento.
  *
  * Es un módulo puro (sin Angular ni Firestore): lee y valida; no guarda nada. Un día con algún error no se importa entero, para no dejar días a medias.
  */
 import { PRE_ID } from './defaults';
 import { Arrow, DayRecord, Food, InjectionDef, MeasureSource } from './models';
-import { findFood } from './predict';
-import { uid } from './util';
+import { findFood, isCarbFree } from './predict';
+import { formatearNumero, uid } from './util';
 
 export const MAX_FILAS_IMPORTACION = 5000;
 export const MAX_DIAS_IMPORTACION = 366;
@@ -22,7 +23,7 @@ export const GLUCEMIA_MIN = 20;
 export const GLUCEMIA_MAX = 600;
 export const RACIONES_MAX = 30;
 
-export type TipoFila = 'insulina' | 'alimento' | 'fin' | 'intermedia' | 'actividad';
+export type TipoFila = 'insulina' | 'alimento' | 'inicio' | 'fin' | 'intermedia' | 'actividad';
 
 export interface LecturaImportada {
   time: string;
@@ -47,6 +48,9 @@ export interface ActividadImportada {
   end: string;
   type: string;
   incident: string;
+  before: LecturaImportada;
+  after: LecturaImportada;
+  extraRations: number | null;
 }
 export interface DiaImportado {
   date: string;
@@ -58,6 +62,8 @@ export interface DiaImportado {
 export interface ProblemaFila {
   fila: number; // número de fila en el archivo (la cabecera es la 1, o donde esté)
   fecha?: string;
+  /** Dónde está el problema dicho para una persona («Pestaña 5, Desayuno…»); si falta, se usa el número de fila. */
+  lugar?: string;
   mensaje: string;
 }
 export interface ResultadoLectura {
@@ -186,12 +192,16 @@ const FLECHAS: Record<string, Arrow> = {
   abajo: 'down',
 };
 
+/** Antes de esta hora, una medición «después de» una comida posterior es en realidad de la madrugada del día siguiente. */
+const FIN_MADRUGADA = '06:00';
+
 const TIPOS: Record<string, TipoFila> = {
   insulina: 'insulina',
   'insulina antes de comer': 'insulina',
   administracion: 'insulina',
   alimento: 'alimento',
   comida: 'alimento',
+  'empieza a comer': 'inicio',
   'fin de comida': 'fin',
   'fin comida': 'fin',
   'al terminar': 'fin',
@@ -210,6 +220,7 @@ const COLUMNAS: Record<string, string> = {
   hora: 'hora',
   'hora fin': 'horaFin',
   glucemia: 'glucemia',
+  'glucemia al acabar': 'glucemiaFin',
   flecha: 'flecha',
   unidades: 'unidades',
   origen: 'origen',
@@ -224,9 +235,17 @@ const COLUMNAS: Record<string, string> = {
 
 /* ------------------------------ lectura ------------------------------ */
 
+export function resultadoVacio(): ResultadoLectura {
+  return { dias: [], diasConError: [], errores: [], avisos: [], filas: 0, alimentosDesconocidos: [] };
+}
+
 export function leerAnotaciones(texto: string, contexto: ContextoLectura): ResultadoLectura {
-  const filasCrudas = partirCsv(texto);
-  const resultado: ResultadoLectura = { dias: [], diasConError: [], errores: [], avisos: [], filas: 0, alimentosDesconocidos: [] };
+  return leerFilas(partirCsv(texto), contexto);
+}
+
+/** Valida las filas (con su cabecera). `lugares[i]` describe de dónde sale la fila i, para que los errores se entiendan. */
+export function leerFilas(filasCrudas: string[][], contexto: ContextoLectura, lugares?: readonly string[]): ResultadoLectura {
+  const resultado = resultadoVacio();
 
   // cabecera: la primera fila que tenga «fecha» y «tipo»
   let indiceCabecera = -1;
@@ -265,6 +284,7 @@ export function leerAnotaciones(texto: string, contexto: ContextoLectura): Resul
     const fila = filasCrudas[i];
     if (fila.every((c) => c.trim() === '')) continue;
     const numeroFila = i + 1;
+    const lugar = lugares?.[i];
     resultado.filas++;
     if (resultado.filas > MAX_FILAS_IMPORTACION) {
       resultado.errores.push({ fila: numeroFila, mensaje: `Demasiadas filas (máximo ${MAX_FILAS_IMPORTACION}). Divide el archivo en partes.` });
@@ -273,11 +293,11 @@ export function leerAnotaciones(texto: string, contexto: ContextoLectura): Resul
     const textoFecha = celda(fila, 'fecha');
     const fecha = leerFecha(textoFecha);
     const falla = (mensaje: string): void => {
-      resultado.errores.push({ fila: numeroFila, fecha: fecha ?? undefined, mensaje });
+      resultado.errores.push({ fila: numeroFila, fecha: fecha ?? undefined, lugar, mensaje });
       if (fecha) erroresPorDia.add(fecha);
     };
     const avisa = (mensaje: string): void => {
-      resultado.avisos.push({ fila: numeroFila, fecha: fecha ?? undefined, mensaje });
+      resultado.avisos.push({ fila: numeroFila, fecha: fecha ?? undefined, lugar, mensaje });
     };
     if (!fecha) {
       falla(textoFecha ? `Fecha no válida: «${textoFecha}». Usa el formato 05/11/2026.` : 'Falta la fecha.');
@@ -345,8 +365,27 @@ export function leerAnotaciones(texto: string, contexto: ContextoLectura): Resul
         falla('Falta la hora de inicio de la actividad.');
         continue;
       }
+      let glucemiaFin: number | null = null;
+      const textoGlucemiaFin = celda(fila, 'glucemiaFin');
+      if (textoGlucemiaFin) {
+        glucemiaFin = leerNumero(textoGlucemiaFin);
+        if (glucemiaFin === null || glucemiaFin < GLUCEMIA_MIN || glucemiaFin > GLUCEMIA_MAX) {
+          falla(`Glucemia al acabar no válida: «${textoGlucemiaFin}» (debe estar entre ${GLUCEMIA_MIN} y ${GLUCEMIA_MAX} mg/dL).`);
+          continue;
+        }
+        glucemiaFin = Math.round(glucemiaFin);
+      }
+      let extra: number | null = null;
+      const textoRaciones = celda(fila, 'raciones');
+      if (textoRaciones) {
+        extra = leerNumero(textoRaciones);
+        if (extra === null || extra < 0 || extra > RACIONES_MAX) {
+          falla(`Raciones no válidas: «${textoRaciones}».`);
+          continue;
+        }
+      }
       if (fin && fin <= hora) avisa('La hora de fin es anterior o igual a la de inicio: se supondrá 1 hora.');
-      dia.actividades.push({ start: hora, end: fin && fin > hora ? fin : '', type: nombre, incident: nota });
+      dia.actividades.push({ start: hora, end: fin && fin > hora ? fin : '', type: nombre, incident: nota, before: { time: '', value: glucemia, arrow: flecha }, after: { time: '', value: glucemiaFin, arrow: null }, extraRations: extra });
       continue;
     }
 
@@ -377,6 +416,14 @@ export function leerAnotaciones(texto: string, contexto: ContextoLectura): Resul
       if (!hora || glucemia === null) {
         falla('Una medición intermedia necesita hora y glucemia.');
         continue;
+      }
+      const horaPinchazo = pauta ? dia.comidas[pauta.id]?.before?.time : '';
+      if (horaPinchazo && hora < horaPinchazo) {
+        if (hora < FIN_MADRUGADA) {
+          falla(`La medición de las ${hora} es anterior al pinchazo (${horaPinchazo}). Si es de después de medianoche, anótala en el día siguiente, en «Antes del desayuno».`);
+          continue;
+        }
+        avisa(`La medición de las ${hora} es anterior al pinchazo (${horaPinchazo}) de «${(pauta as InjectionDef).name}».`);
       }
       let extra: number | null = null;
       const textoRaciones = celda(fila, 'raciones');
@@ -413,6 +460,8 @@ export function leerAnotaciones(texto: string, contexto: ContextoLectura): Resul
       }
       if (!hora || glucemia === null || unidades === null) avisa(`Insulina de «${definicion.name}» incompleta (hacen falta hora, glucemia y unidades).`);
       comida.before = { time: hora ?? '', value: glucemia, arrow: flecha, units: unidades };
+    } else if (tipo === 'inicio') {
+      if (hora) comida.foodTime = hora;
     } else if (tipo === 'fin') {
       const clave = `${fecha}|${definicion.id}|f`;
       if (vistas.has(clave)) {
@@ -438,7 +487,7 @@ export function leerAnotaciones(texto: string, contexto: ContextoLectura): Resul
           continue;
         }
         if (Math.abs(raciones * 2 - Math.round(raciones * 2)) > 1e-9) avisa(`Las raciones (${raciones}) no son múltiplo de media ración.`);
-      } else avisa(`«${nombre}» sin raciones.`);
+      } else if (!isCarbFree(nombre, contexto.foods as Food[])) avisa(`«${nombre}» sin raciones.`);
       const catalogo = findFood(nombre, contexto.foods as Food[]);
       if (!catalogo) desconocidos.add(nombre);
       comida.items.push({ name: catalogo ? catalogo.name : nombre, rations: raciones, enCatalogo: !!catalogo });
@@ -481,10 +530,10 @@ export function construirDia(base: DayRecord, importado: DiaImportado): DayRecor
     start: actividad.start,
     end: actividad.end,
     type: actividad.type,
-    before: { time: '', value: null, arrow: null },
-    after: { time: '', value: null, arrow: null },
-    supplemented: false,
-    supplementDetail: '',
+    before: { ...actividad.before },
+    after: { ...actividad.after },
+    supplemented: !!actividad.extraRations,
+    supplementDetail: actividad.extraRations ? `${formatearNumero(actividad.extraRations)} ${actividad.extraRations === 1 ? 'ración' : 'raciones'}` : '',
     incident: actividad.incident,
   }));
   return dia;
