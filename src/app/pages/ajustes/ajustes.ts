@@ -12,12 +12,13 @@ import { REGLA_FACTOR_SENSIBILIDAD, SLOTS, fitKey, planCarbs, sensitivityFactor 
 import { ResidualAiService } from '../../core/residual-ai.service';
 import { AI_MIN_GAIN, MAX_CORR } from '../../core/residual-ai';
 import { CalibrationService } from '../../core/calibration.service';
+import { RecordsImport } from '../../shared/records-import';
 import { OBS_DAYS, OBS_MAX_PRE, OBS_MIN, observedRatios } from '../../core/ratio-observed';
 import { addDays, fechaDeHoy } from '../../core/util';
 
 @Component({
   selector: 'app-ajustes',
-  imports: [FormsModule],
+  imports: [FormsModule, RecordsImport],
   templateUrl: './ajustes.html',
 })
 export class Ajustes implements DoCheck, OnDestroy {
