@@ -866,7 +866,7 @@ export function analyzeDay(day: DayRecord, ajustes: Settings, foods: Food[], fit
         recomendaciones.push({
           level: 'info',
           code: 'raciones-previstas',
-          text: `Raciones de hidratos anotadas: ${formatearCantidad(estimacionHidratos.rations)}, ${formatearCantidad(Math.abs(diff))} ${diff < 0 ? 'menos' : 'más'} que las previstas (${formatearCantidad(planned)}; las verduras no cuentan). Esa diferencia equivale a ≈ ${formatearCantidad(units)} U${efectoTexto}: si la glucemia se desvió, puede explicarlo.`,
+          text: `Raciones de hidratos anotadas: ${formatearCantidad(estimacionHidratos.rations, 2)}, ${formatearCantidad(Math.abs(diff), 2)} ${diff < 0 ? 'menos' : 'más'} que las previstas (${formatearCantidad(planned)}; las verduras no cuentan). Esa diferencia equivale a ≈ ${formatearCantidad(units)} U${efectoTexto}: si la glucemia se desvió, puede explicarlo.`,
         });
       }
     }
@@ -968,7 +968,7 @@ export function predictedAt(episodio: Episode, minuto: number): number | null {
   return null;
 }
 
-const formatearCantidad = (cantidad: number): string => cantidad.toLocaleString('es-ES', { maximumFractionDigits: 1 });
+const formatearCantidad = (cantidad: number, decimales = 1): string => cantidad.toLocaleString('es-ES', { maximumFractionDigits: decimales });
 
 /* ------------------------------------------------------------------ */
 /* Patrones en varios días                                              */

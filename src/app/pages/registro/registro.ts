@@ -8,7 +8,7 @@ import { DataService } from '../../core/data.service';
 import { dayMark } from '../../core/glucose';
 import { LayoutService } from '../../core/layout.service';
 import { Activity, DayMark, DayRecord, ExtraReading, FoodEntry, Meal, RationPlan } from '../../core/models';
-import { addDays, jsonCanonico, formatearNumero, isClosedDay, nowTime, round, textoAFecha, fechaDeHoy, uid } from '../../core/util';
+import { addDays, jsonCanonico, formatearNumero, formatearRaciones, isClosedDay, nowTime, round, textoAFecha, fechaDeHoy, uid } from '../../core/util';
 import { AuthService } from '../../core/auth.service';
 import { PRE_ID, emptyReading, planTotal } from '../../core/defaults';
 import { findFood, mealRations, planCarbs } from '../../core/predict';
@@ -322,17 +322,14 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
     comida.items.push({ id: uid(), name: '', quantity: '', rations: null });
   }
 
-  /** Texto corto de una cantidad de raciones (cabe en el móvil): «0 rac.», «½ rac.», «1 rac.», «1½ rac.»… */
+  /** Texto corto de una cantidad de raciones (cabe en el móvil): «0 rac.», «¼ rac.», «1 rac.», «1½ rac.»… */
   protected rationLabel(cantidad: number): string {
-    const whole = Math.floor(cantidad);
-    const half = cantidad - whole === 0.5;
-    if (!half && cantidad !== whole) return `${formatearNumero(cantidad, 2)} rac.`;
-    return `${half ? (whole ? `${whole}½` : '½') : whole} rac.`;
+    return `${formatearRaciones(cantidad)} rac.`;
   }
 
-  private readonly rationBase = Array.from({ length: 25 }, (_, indice) => indice * 0.5); // 0 … 12 raciones
+  private readonly rationBase = Array.from({ length: 49 }, (_, indice) => indice * 0.25); // 0 … 12 raciones
 
-  /** Opciones del selector de raciones (de media en media). Si el alimento trae otro valor, también se ofrece. */
+  /** Opciones del selector de raciones (de cuarto en cuarto). Si el alimento trae otro valor, también se ofrece. */
   protected rationOptions(it: FoodEntry): number[] {
     const racionesActuales = it.rations;
     if (typeof racionesActuales === 'number' && !this.rationBase.includes(racionesActuales)) return [...this.rationBase, racionesActuales].sort((primero, segundo) => primero - segundo);

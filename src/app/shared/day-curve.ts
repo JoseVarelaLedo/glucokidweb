@@ -39,7 +39,7 @@ const CONF: Record<'alta' | 'media' | 'baja', string> = { alta: 'Fiabilidad alta
           <dt>Hidratos anotados</dt>
           <dd>
             {{ formatoNumero(totals().carbs, 0) }} g
-            @if (totals().carbs > 0) { · {{ formatoNumero(totals().carbs / gramosPorRacion(), 1) }} rac. }
+            @if (totals().carbs > 0) { · {{ formatoNumero(totals().carbs / gramosPorRacion(), 2) }} rac. }
           </dd>
         </div>
         @if (carbTarget(); as objetivoHidratos) {

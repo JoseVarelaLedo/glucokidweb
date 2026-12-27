@@ -19,7 +19,7 @@ export interface FoodEntry {
   name: string;
   /** Texto libre de cantidad (versión anterior, p. ej. «200 g»). Solo se usa si `rations` no está informado. */
   quantity: string;
-  /** Raciones de hidratos de este alimento (en pasos de media ración). Es lo que usa el modelo predictivo. */
+  /** Raciones de hidratos de este alimento (en pasos de un cuarto de ración). Es lo que usa el modelo predictivo. */
   rations?: number | null;
 }
 

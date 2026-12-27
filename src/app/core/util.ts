@@ -42,6 +42,16 @@ export function formatearNumero(numero: number | null | undefined, maxDecimals =
   return numero.toLocaleString('es-ES', { maximumFractionDigits: maxDecimals });
 }
 
+const FRACCIONES: Record<number, string> = { 0.25: '¼', 0.5: '½', 0.75: '¾' };
+
+/** Raciones con los cuartos como fracción: «0», «¼», «1½», «2¾». Cualquier otro decimal va en número: «0,3». */
+export function formatearRaciones(cantidad: number): string {
+  const enteras = Math.floor(cantidad);
+  const fraccion = FRACCIONES[cantidad - enteras];
+  if (!fraccion) return formatearNumero(cantidad, 2);
+  return enteras ? `${enteras}${fraccion}` : fraccion;
+}
+
 export function clone<T>(valor: T): T {
   return JSON.parse(JSON.stringify(valor)) as T;
 }

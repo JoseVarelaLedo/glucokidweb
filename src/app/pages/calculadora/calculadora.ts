@@ -144,11 +144,11 @@ export class Calculadora implements OnInit {
     this.calc.snapshot = this.signature();
   }
 
-  /** Hidratos de un alimento → raciones, redondeadas a media ración (mínimo media si lleva algo de hidratos). */
+  /** Hidratos de un alimento → raciones, redondeadas a un cuarto de ración (mínimo un cuarto si lleva algo de hidratos). */
   private toRations(carbsGrams: number): number {
     const gramosPorRacion = this.data.settings().gramsPerRation || 10;
     if (!(carbsGrams > 0)) return 0;
-    return Math.max(0.5, Math.round((carbsGrams / gramosPorRacion) * 2) / 2);
+    return Math.max(0.25, Math.round((carbsGrams / gramosPorRacion) * 4) / 4);
   }
 
   /** Raciones previstas para la comida elegida como destino (Ajustes), o null. */

@@ -486,7 +486,7 @@ export function leerFilas(filasCrudas: string[][], contexto: ContextoLectura, lu
           falla(`Raciones no válidas: «${textoRaciones}».`);
           continue;
         }
-        if (Math.abs(raciones * 2 - Math.round(raciones * 2)) > 1e-9) avisa(`Las raciones (${raciones}) no son múltiplo de media ración.`);
+        if (Math.abs(raciones * 4 - Math.round(raciones * 4)) > 1e-9) avisa(`Las raciones (${raciones}) no son múltiplo de un cuarto de ración.`);
       } else if (!isCarbFree(nombre, contexto.foods as Food[])) avisa(`«${nombre}» sin raciones.`);
       const catalogo = findFood(nombre, contexto.foods as Food[]);
       if (!catalogo) desconocidos.add(nombre);

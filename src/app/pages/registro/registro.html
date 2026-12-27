@@ -79,7 +79,7 @@
                   <app-reading-editor [reading]="x" [hintDate]="x.source === 'capilar' ? '' : date()" />
                   <div class="field">
                     <label [attr.for]="'xr-' + x.id">Raciones adicionales <small>(si ha tomado algo)</small></label>
-                    <input [id]="'xr-' + x.id" type="number" inputmode="decimal" min="0" step="0.5" placeholder="0" [(ngModel)]="x.extraRations" />
+                    <input [id]="'xr-' + x.id" type="number" inputmode="decimal" min="0" step="0.25" placeholder="0" [(ngModel)]="x.extraRations" />
                   </div>
                   <div class="field">
                     <label [attr.for]="'xn-' + x.id">Nota</label>

@@ -4,7 +4,7 @@ import { DataService } from '../core/data.service';
 import { mealRations } from '../core/predict';
 import { Activity, ARROWS, DayRecord, ExtraReading, Meal, Reading } from '../core/models';
 import { PRE_ID } from '../core/defaults';
-import { formatearNumero } from '../core/util';
+import { formatearNumero, formatearRaciones } from '../core/util';
 import { DayCurve } from './day-curve';
 import { GlucoseBadge } from './glucose-badge';
 
@@ -196,11 +196,8 @@ export class DaySnapshot {
   }
 
   protected rationLabel(cantidadRaciones: number): string {
-    const whole = Math.floor(cantidadRaciones);
-    const half = cantidadRaciones - whole === 0.5;
-    if (!half && cantidadRaciones !== whole) return `${formatearNumero(cantidadRaciones, 2)} raciones`;
-    const texto = cantidadRaciones === 0 ? '0' : half ? (whole ? `${whole}½` : '½') : `${whole}`;
-    return `${texto} ${cantidadRaciones === 1 ? 'ración' : 'raciones'}`;
+    const singular = cantidadRaciones > 0 && cantidadRaciones <= 1;
+    return `${formatearRaciones(cantidadRaciones)} ${singular ? 'ración' : 'raciones'}`;
   }
 
   /** Raciones de hidratos (los alimentos sin hidratos no suman). */
