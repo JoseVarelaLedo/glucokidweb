@@ -419,6 +419,32 @@ small,
   font-weight: 700;
   font-size: 0.85rem;
   cursor: pointer;
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+/* Botones para copiar la hora o la lectura de otra administración */
+.copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 10px;
+  .label {
+    flex-basis: 100%;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .chip-btn {
+    flex: 0 1 auto;
+    max-width: 100%;
+  }
+}
+.field > .copy-row {
+  margin-bottom: 0;
 }
 
 .field {

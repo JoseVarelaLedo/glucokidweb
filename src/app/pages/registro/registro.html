@@ -122,6 +122,16 @@
               @if (isOpen(comida)) {
                 <div class="meal-body">
                   <h4>{{ comida.kind === 'lenta' ? 'Administración' : 'Antes de comer' }} <span class="req-note">* obligatorio</span></h4>
+                  @if (comida.kind === 'lenta') {
+                    <div class="copy-row" role="group" aria-label="Copiar hora y glucemia de otra administración">
+                      <span class="label">Mismos datos que</span>
+                      @for (origen of copySources(dia); track origen.injectionId) {
+                        <button type="button" class="chip-btn" (click)="copyReading(origen, comida)">{{ origen.name }} · {{ origen.before.time }} · {{ origen.before.value }} mg/dL</button>
+                      } @empty {
+                        <span class="muted small">Disponible cuando haya una administración de rápida con hora y glucemia.</span>
+                      }
+                    </div>
+                  }
                   <app-reading-editor [reading]="comida.before" [required]="true" [hintDate]="date()" />
                   <div class="field" [class.missing]="comida.before.units === null">
                     <label [attr.for]="'u-' + comida.injectionId">Unidades a administrar <span class="req">*</span></label>
@@ -152,6 +162,9 @@
                       <div class="inline">
                         <input [id]="'ft-' + comida.injectionId" type="time" [(ngModel)]="comida.foodTime" />
                         <button type="button" class="chip-btn" (click)="setNow(comida)">Ahora</button>
+                      </div>
+                      <div class="copy-row">
+                        <button type="button" class="chip-btn" [disabled]="!comida.before.time" (click)="copyInjectionTime(comida)">Igual que la insulina{{ comida.before.time ? ' · ' + comida.before.time : '' }}</button>
                       </div>
                     </div>
                     <app-wait-hint [day]="dia" [meal]="comida" />

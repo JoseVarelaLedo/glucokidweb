@@ -234,6 +234,8 @@ por su nombre (alarga la absorción en la curva prevista): si lo renombras, actu
   con la **hora y el valor** de la lectura del sensor más cercana. Con el teclado: flechas (con Mayús salta 1 h), Inicio, Fin y Escape. Donde el sensor no tiene datos
   (más de 20 min sin lectura) no se muestra ningún valor. Si el día no tiene serie del sensor, recorre las mediciones anotadas.
 - En las **mediciones intermedias**, la opción por defecto es ahora **Capilar** y después Sensor.
+- **Copiar datos entre administraciones** (Registro): en cada comida, **Igual que la insulina** pone como hora de comer la del pinchazo (la glucemia de partida ya es la de esa administración).
+  En la insulina lenta, **Mismos datos que** copia la hora, la glucemia y la flecha de la administración de rápida que se elija; las unidades no se copian.
 - Cada día importado ocupa unos pocos KB (hasta 288 lecturas de 5 minutos); no hace falta cambiar las reglas de Firestore.
 
 ### Importar anotaciones desde Excel (sin JSON)

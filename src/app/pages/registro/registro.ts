@@ -318,6 +318,22 @@ export class Registro implements OnInit, DoCheck, OnDestroy {
     comida.foodTime = nowTime();
   }
 
+  /** Sin espera entre el pinchazo y la comida: se empieza a comer a la hora de la insulina. La glucemia de partida ya es la de esa administración. */
+  protected copyInjectionTime(comida: Meal): void {
+    comida.foodTime = comida.before.time;
+  }
+
+  /** Administraciones de rápida del día con hora y glucemia anotadas: de ellas puede copiar los datos la insulina lenta. */
+  protected copySources(dia: DayRecord): Meal[] {
+    return dia.meals.filter((comida) => comida.kind === 'rapida' && !!comida.before.time && comida.before.value !== null);
+  }
+
+  /** Copia la lectura (hora, glucemia y flecha) de una administración a otra. Las unidades son de cada insulina y no se copian. */
+  protected copyReading(origen: Meal, destino: Meal): void {
+    const { time, value, arrow } = origen.before;
+    Object.assign(destino.before, { time, value, arrow });
+  }
+
   protected addItem(comida: Meal): void {
     comida.items.push({ id: uid(), name: '', quantity: '', rations: null });
   }
