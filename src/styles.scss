@@ -2327,3 +2327,35 @@ input[type='range'] {
     margin-top: 12px;
   }
 }
+
+/* ---------------- exportar día ---------------- */
+app-day-export {
+  display: grid;
+  gap: 12px;
+}
+.exportar-dia {
+  display: grid;
+  gap: 10px;
+  label {
+    font-weight: 700;
+  }
+  p {
+    margin: 0;
+  }
+}
+.hoja-dia-exportado {
+  display: none;
+}
+@media print {
+  /* mientras se imprime el texto de un día, solo sale ese texto */
+  body:has(> .hoja-dia-exportado) > *:not(.hoja-dia-exportado) {
+    display: none !important;
+  }
+  .hoja-dia-exportado {
+    display: block;
+    margin: 0;
+    color: #000;
+    font: 11pt/1.45 system-ui, sans-serif;
+    white-space: pre-wrap;
+  }
+}

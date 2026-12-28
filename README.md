@@ -75,6 +75,7 @@ si tienes dudas, hazlo **privado**.
 - `core/predict.ts` modelo predictivo (insulina activa, absorción de hidratos a partir de raciones, desviaciones, patrones).
 - `core/evolution.ts` estadísticas y tendencia por semana, mes y año.
 - `core/calibration.ts` y `core/calibration.service.ts` fiabilidad del sensor frente a las glucemias capilares.
+- `core/day-text.ts` resumen de un día en texto plano para compartirlo; el panel es `shared/day-export.ts`.
 - `core/food-patterns.ts` alimentos que se repiten con subidas o bajadas de glucemia.
 - `core/recommendations.ts` recomendaciones al terminar el día, la semana, el mes o el año; pantalla `pages/recomendaciones`.
 - `core/predictor-eval.ts` (precisión de la previsión y bandas de incertidumbre), `core/agp.ts` (informe: tiempo en rango, GMI, CV, AGP), `core/overnight.ts` (noches y ayunas) y
@@ -238,6 +239,16 @@ por su nombre (alarga la absorción en la curva prevista): si lo renombras, actu
 - **Copiar datos entre administraciones** (Registro): en cada comida, **Igual que la insulina** pone como hora de comer la del pinchazo (la glucemia de partida ya es la de esa administración).
   En la insulina lenta, **Mismos datos que** copia la hora, la glucemia y la flecha de la administración de rápida que se elija; las unidades no se copian.
 - Cada día importado ocupa unos pocos KB (hasta 288 lecturas de 5 minutos); no hace falta cambiar las reglas de Firestore.
+
+### Exportar un día como texto
+
+- En *Registro → Día*, al final del día (abierto o cerrado), **Exportar día** prepara un resumen en **texto plano**: fecha y, en orden cronológico, insulina (hora, unidades y glucemia),
+  comidas (hora, alimentos con raciones y glucemia al terminar), mediciones intermedias y actividad física, con sus notas e incidencias. Lo que no se anotó no aparece.
+- El texto se puede retocar antes de enviarlo; los retoques no cambian el registro. No incluye el nombre de la persona ni la serie continua del sensor.
+- **Sin acoplarse a ninguna aplicación**: *Compartir…* abre el menú del sistema operativo (WhatsApp, Telegram, correo… según lo que haya instalado). También se puede copiar, guardar como `.txt` o imprimir.
+  *Compartir…* necesita HTTPS (o `localhost`) y un navegador que lo admita; en Firefox de escritorio no aparece y quedan las otras tres opciones.
+- Una medición post cena anotada pasada la medianoche sale detrás de la cena, con la indicación «(día siguiente)».
+- El texto se genera en `core/day-text.ts`, que no sabe cómo se va a enviar; el panel es `shared/day-export.ts`.
 
 ### Importar anotaciones desde Excel (sin JSON)
 

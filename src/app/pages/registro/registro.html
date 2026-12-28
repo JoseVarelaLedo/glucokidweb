@@ -284,6 +284,7 @@
       </section>
      }
       <section class="curve-cta">
+        <app-day-export [day]="dia" />
         <a class="btn big" routerLink="/recomendaciones" [queryParams]="{ periodo: 'dia', fecha: date() }">Ver recomendaciones del día</a>
       </section>
     }

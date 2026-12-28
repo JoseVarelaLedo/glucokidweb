@@ -15,6 +15,7 @@ import { findFood, mealRations, planCarbs } from '../../core/predict';
 import { Calendar } from '../../shared/calendar';
 import { FoodPicker } from '../../shared/food-picker';
 import { DayCurve } from '../../shared/day-curve';
+import { DayExport } from '../../shared/day-export';
 import { DaySnapshot } from '../../shared/day-snapshot';
 import { Evolution } from '../../shared/evolution';
 import { MonitorPanel } from '../../shared/monitor-panel';
@@ -39,7 +40,7 @@ const ACTIVITY_SUGGESTIONS = [
 
 @Component({
   selector: 'app-registro',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, Calendar, ReadingEditor, DayCurve, FoodPicker, DaySnapshot, Evolution, MonitorPanel, SensorImport, ReportPanel, WaitHint],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, Calendar, ReadingEditor, DayCurve, DayExport, FoodPicker, DaySnapshot, Evolution, MonitorPanel, SensorImport, ReportPanel, WaitHint],
   templateUrl: './registro.html',
 })
 export class Registro implements OnInit, DoCheck, OnDestroy {
