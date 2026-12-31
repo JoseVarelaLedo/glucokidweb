@@ -206,11 +206,19 @@ por su nombre (alarga la absorción en la curva prevista): si lo renombras, actu
 
 - Pestaña **Sensor** del registro. Cada capilar con una lectura del sensor a menos de 10 minutos forma un **par**; de los pares se aprende, con
   estadística robusta y prudente, cuánto y en qué condiciones difiere el sensor del capilar (nivel de glucemia, flecha de tendencia y **día de vida del sensor**).
-- **Cambio de sensor**: se anota la fecha en la pestaña Sensor (se guarda en `settings.sensors`); el registro muestra «sensor día N». Es **siempre manual**: no se deduce del CSV.
-- **Aviso de caducidad** (`core/sensor-expiry.ts`): cada sensor dura **15 días naturales** (el día del cambio es el día 1 y el último, el 15). Con el cambio anotado, la aplicación avisa con un **banner** el **día 14**
-  («mañana es su último día»), lo repite el día 15 («hoy es el último día») y, si pasa sin anotar el cambio, avisa de que ha caducado durante 3 días más. El banner se puede cerrar (vuelve al día siguiente o al cambiar de estado) y,
-  si el navegador tiene concedido el permiso de notificaciones, sale además una notificación **una vez al día** al abrir la app. **Con la app cerrada no llega nada** (no hay un envío programado desde el servidor).
-  Sin la fecha del cambio anotada no hay aviso. Los parámetros (`SENSOR_LIFE_DAYS`, `SENSOR_WARN_DAYS_BEFORE`, `SENSOR_EXPIRED_GRACE_DAYS`) están en `core/sensor-expiry.ts`.
+- **Cambio de sensor**: se anotan la **fecha y la hora** en la pestaña Sensor, al **sincronizar** el sensor nuevo (no al colocarlo). Los cambios ya anotados se pueden **editar**, por ejemplo para añadirles la hora.
+  Las fechas se guardan en `settings.sensors` y las horas en `settings.sensorChangeTimes` (por fecha); un cambio antiguo sin hora sigue valiendo. El registro muestra «sensor día N». Es **siempre manual**: no se deduce del CSV.
+- **Avisos de caducidad** (`core/sensor-expiry.ts`): con la hora anotada, el sensor caduca **15 × 24 horas** después, y se avisa:
+  1. el **día anterior**, desde las 8:00;
+  2. **18 horas antes**: hay que ir colocando el nuevo;
+  3. el **mismo día**, desde las 8:00 (salvo que ya toque uno de los dos siguientes);
+  4. **1 hora y media antes**: preparar la sincronización, porque el nuevo tarda 60 minutos en funcionar;
+  5. **1 hora antes**: momento límite para sincronizarlo.
+
+  Cada aviso se notifica **una sola vez**. Si pasa sin anotar el cambio, no hay más notificaciones: solo un banner dentro de la app, durante 3 días, de que ha caducado. Al anotar el cambio nuevo, los avisos del viejo desaparecen.
+  Sin la hora, solo avisa por días naturales (el día 14 y el 15; el día del cambio es el 1) y pide que se añada. Sin ningún cambio anotado no hay avisos.
+  Con la app abierta salen como **banner** (se puede cerrar; vuelve en la etapa siguiente) y como notificación si el navegador tiene permiso. **Con la app cerrada solo llegan si se publica la función programada**
+  `netlify/functions/sensor-expiry-notify.mjs` (ver `doc/PUSH.md`). Los tiempos son constantes al principio de `core/sensor-expiry.ts`.
 - El aprendizaje se **valida con datos que aún no había visto** (comprobación «hacia delante»). Solo cuando mejora de verdad el error del sensor
   (con al menos 50 pares y 20 comprobaciones) aparecen **avisos bajo las lecturas del sensor**; antes, la pestaña solo muestra el progreso.
   Si el sensor y el capilar no difieren de forma predecible, lo dice y no avisa. Es preferible tardar meses a avisar con pocos datos.

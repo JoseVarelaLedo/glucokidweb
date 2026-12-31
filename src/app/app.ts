@@ -60,9 +60,7 @@ export class App implements OnInit {
       if (ready) {
         this.alerts.start();
         void this.push.refresh();
-        // aviso de caducidad del sensor: se recalcula la fecha y, si procede, se notifica una vez al día
         this.sensorExpiry.refresh();
-        void this.sensorExpiry.notify();
       } else this.alerts.stop();
     });
   });

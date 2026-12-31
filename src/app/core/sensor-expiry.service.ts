@@ -1,38 +1,46 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { DataService } from './data.service';
-import { SensorExpiry, sensorExpiry, sensorExpiryText } from './sensor-expiry';
-import { fechaDeHoy } from './util';
+import { SensorExpiry, sensorExpiry, sensorExpiryKey, sensorExpiryText, sensorExpiryTitle } from './sensor-expiry';
+import { fechaATexto } from './util';
 
 const KEY_DISMISSED = 'glucokid:sensor-expiry-dismissed';
 const KEY_NOTIFIED = 'glucokid:sensor-expiry-notified';
+/** Cada cuánto se comprueba, con la app abierta, si toca un aviso nuevo. */
+const CLOCK_REFRESH_MS = 30_000;
 
 /**
- * Aviso de caducidad del sensor: un banner mientras corresponda (se puede cerrar por ese día y estado) y, si el navegador lo permite,
- * una notificación local una vez al día al abrir la app. Funciona con la app abierta; con la app cerrada no llega (haría falta un envío
- * programado desde el servidor, que no está montado).
+ * Avisos de caducidad del sensor con la app abierta: un banner mientras corresponda (se puede cerrar; vuelve en la etapa siguiente) y,
+ * si el navegador lo permite, una notificación local por cada etapa. Con la app cerrada los envía la función programada
+ * `netlify/functions/sensor-expiry-notify.mjs`, si está publicada (ver PUSH.md).
  */
 @Injectable({ providedIn: 'root' })
 export class SensorExpiryService {
   private readonly data = inject(DataService);
 
-  private readonly today = signal(fechaDeHoy());
+  private readonly now = signal(new Date());
   private readonly dismissedKey = signal(this.read(KEY_DISMISSED));
 
-  /** Aviso vigente (null si no hay, o si se cerró hoy). */
+  /** Aviso vigente (null si no hay, o si ya se cerró). */
   readonly notice = computed<{ expiry: SensorExpiry; text: string; key: string } | null>(() => {
-    const expiry = sensorExpiry(this.today(), this.data.settings().sensors);
+    const expiry = sensorExpiry(this.now(), this.data.settings().sensors, this.data.settings().sensorChangeTimes);
     if (!expiry) return null;
-    const key = `${this.data.viewUid()}|${this.today()}|${expiry.state}`;
-    return this.dismissedKey() === key ? null : { expiry, text: sensorExpiryText(expiry), key };
+    // «caducado» se repite cada día; el resto de avisos, una sola vez por etapa
+    const repeticion = expiry.state === 'caducado' ? `|${fechaATexto(this.now())}` : '';
+    const key = `${this.data.viewUid()}|${sensorExpiryKey(expiry)}${repeticion}`;
+    return this.dismissedKey() === key ? null : { expiry, text: sensorExpiryText(expiry, this.now()), key };
   });
 
   constructor() {
-    // la fecha se refresca al volver a la app (por si estuvo abierta de un día para otro)
+    // la hora se refresca cada poco y al volver a la app (en segundo plano el móvil puede parar el temporizador)
+    setInterval(() => this.refresh(), CLOCK_REFRESH_MS);
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && this.refresh());
+    effect(() => {
+      if (this.data.ready() && this.notice()) untracked(() => void this.notify());
+    });
   }
 
   refresh(): void {
-    this.today.set(fechaDeHoy());
+    this.now.set(new Date());
   }
 
   dismiss(): void {
@@ -42,17 +50,21 @@ export class SensorExpiryService {
     this.write(KEY_DISMISSED, aviso.key);
   }
 
-  /** Notificación del navegador, una vez al día por niño y estado; solo si ya se concedió el permiso (se pide en Ajustes, como los demás avisos). */
-  async notify(): Promise<void> {
+  /** Notificación del navegador, una vez por niño y aviso; solo si ya se concedió el permiso (se pide en Ajustes, como los demás avisos). */
+  private async notify(): Promise<void> {
     const aviso = this.notice();
+    // solo se notifican los cinco avisos previos; que ya ha caducado se ve únicamente en el banner
+    if (aviso?.expiry.state === 'caducado') return;
     if (!aviso || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     if (this.read(KEY_NOTIFIED) === aviso.key) return;
     this.write(KEY_NOTIFIED, aviso.key);
     try {
       const reg = await navigator.serviceWorker?.getRegistration();
-      const titulo = aviso.expiry.state === 'caducado' ? 'Sensor caducado' : 'Caduca el sensor';
-      if (reg) await reg.showNotification(titulo, { body: aviso.text, tag: 'sensor-expiry' });
-      else new Notification(titulo, { body: aviso.text, tag: 'sensor-expiry' });
+      const titulo = sensorExpiryTitle(aviso.expiry);
+      // la misma etiqueta que el aviso enviado con la app cerrada (así no salen dos iguales) y distinta en cada etapa (así vuelve a sonar)
+      const opciones: NotificationOptions = { body: aviso.text, tag: `sensor-expiry|${aviso.key}`, requireInteraction: true };
+      if (reg) await reg.showNotification(titulo, opciones);
+      else new Notification(titulo, opciones);
     } catch {
       /* algunos navegadores no permiten notificaciones desde la página */
     }

@@ -45,6 +45,18 @@ En la app: **Ajustes → Avisos entre cuidadores → «Recibir avisos aunque la 
 - **iPhone/iPad (iOS 16.4 o posterior)**: primero *Compartir → Añadir a pantalla de inicio*, abrir desde ese icono y activar.
 - Al **cerrar sesión**, ese dispositivo se da de baja. Quien registra la medición no recibe su propio aviso.
 
+## Avisos de cambio de sensor
+
+La función programada `netlify/functions/sensor-expiry-notify.mjs` comprueba cada 5 minutos si ya toca alguno y envía, **una sola vez cada uno**, los avisos de caducidad del sensor
+(día anterior, 18 horas antes, mismo día, hora y media antes y una hora antes) a **todos** los cuidadores que hayan hecho el paso 4.
+Usa las mismas claves que los avisos de glucemia: no hay que configurar nada más.
+
+- Netlify solo la ejecuta en el despliegue de **producción**. Se puede probar en *Functions* → `sensor-expiry-notify` → **Run now**.
+- Supone la hora peninsular (`Europe/Madrid`); se cambia al principio del fichero.
+- Son unas 8.600 ejecuciones al mes. En los planes de Netlify por créditos gastan cómputo, y si se agotan los créditos del plan gratuito
+  Netlify **detiene el sitio**: conviene mirar el consumo los primeros días. Para gastar menos, sube el intervalo de `schedule`.
+- Para no repetir avisos guarda el último enviado en `users/{niño}/config/sensorExpiryNotice`.
+
 ## Cómo comprobar que funciona
 
 1. Activa los avisos en dos móviles con cuentas distintas que compartan niño; cierra la app en uno.

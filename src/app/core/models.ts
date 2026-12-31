@@ -118,6 +118,11 @@ export interface Settings {
   model?: PredictModel;
   /** Fechas (YYYY-MM-DD) en las que se cambió el sensor, para estudiar su fiabilidad según el día de vida. */
   sensors?: string[];
+  /**
+   * Hora (HH:MM) de cada cambio de sensor, por su fecha. Va aparte de `sensors` para que los cambios antiguos, anotados sin hora,
+   * sigan valiendo tal cual. Una fecha que no está aquí es un cambio sin hora.
+   */
+  sensorChangeTimes?: Record<string, string>;
 }
 
 export interface Food {

@@ -14,12 +14,19 @@ import {
 import { CalibrationService } from '../core/calibration.service';
 import { DataService } from '../core/data.service';
 import { formatearHora } from '../core/predict';
-import { formatearNumero, fechaDeHoy } from '../core/util';
+import { isValidTime, sensorExpiresAt } from '../core/sensor-expiry';
+import { fechaDeHoy, formatearNumero, nowTime } from '../core/util';
 
 const ANCHO_GRAFICO = 320;
 const MARGENES_GRAFICO = { l: 40, r: 12, t: 12, b: 34 };
 
 const formatoConSigno = (valor: number | null, decimales = 0): string => (valor === null ? '—' : (valor > 0 ? '+' : valor < 0 ? '−' : '') + formatearNumero(Math.abs(valor), decimales));
+
+/** Cambio de sensor anotado; `time` va vacío si se anotó solo el día. */
+interface SensorChange {
+  date: string;
+  time: string;
+}
 
 /** Fiabilidad del sensor frente a las glucemias capilares, y registro de los cambios de sensor. */
 @Component({
@@ -59,6 +66,11 @@ const formatoConSigno = (valor: number | null, decimales = 0): string => (valor 
         <p>
           @if (currentDay(); as dia) {
             Hoy es el <strong>día {{ dia }}</strong> del sensor actual.
+            @if (currentExpiry(); as caducidad) {
+              Caduca el <strong>{{ caducidad }}</strong>.
+            } @else {
+              Falta la hora de su cambio: edítalo para recibir los avisos a su hora.
+            }
           } @else {
             No hay un cambio de sensor reciente anotado. Anótalo para estudiar si el sensor se desvía más al principio o al final.
           }
@@ -66,20 +78,49 @@ const formatoConSigno = (valor: number | null, decimales = 0): string => (valor 
         <div class="mon-sensor-form">
           <div class="field">
             <label for="mon-sensor-date">Fecha del cambio de sensor</label>
-            <input id="mon-sensor-date" type="date" [max]="today" [ngModel]="newSensor()" (ngModelChange)="newSensor.set($event)" />
+            <input id="mon-sensor-date" type="date" [max]="today" [ngModel]="newSensorDate()" (ngModelChange)="newSensorDate.set($event)" />
+          </div>
+          <div class="field">
+            <label for="mon-sensor-time">Hora de sincronización</label>
+            <input id="mon-sensor-time" type="time" [ngModel]="newSensorTime()" (ngModelChange)="newSensorTime.set($event)" />
           </div>
           <button type="button" class="btn small primary" (click)="addSensor()">Anotar cambio</button>
         </div>
+        <p class="muted small">
+          Anota el cambio al <strong>sincronizar</strong> el sensor nuevo, no al colocarlo: desde ese momento cuentan sus 15 días y dejan de salir los avisos del viejo.
+        </p>
         @if (mensaje()) {
           <p class="notice" role="status">{{ mensaje() }}</p>
         }
-        @if (sensors().length) {
+        @if (sensorChanges().length) {
           <ul class="mon-sensors">
-            @for (sensor of sensors(); track sensor) {
-              <li>
-                <span>{{ sensor }}</span>
-                <button type="button" class="icon-btn" (click)="removeSensor(sensor)" [attr.aria-label]="'Quitar el cambio de sensor del ' + sensor">×</button>
-              </li>
+            @for (cambio of sensorChanges(); track cambio.date) {
+              @if (editedChangeDate() === cambio.date) {
+                <li class="editing">
+                  <div class="mon-sensor-form">
+                    <div class="field">
+                      <label for="mon-edit-date">Fecha</label>
+                      <input id="mon-edit-date" type="date" [max]="today" [ngModel]="editedDate()" (ngModelChange)="editedDate.set($event)" />
+                    </div>
+                    <div class="field">
+                      <label for="mon-edit-time">Hora</label>
+                      <input id="mon-edit-time" type="time" [ngModel]="editedTime()" (ngModelChange)="editedTime.set($event)" />
+                    </div>
+                    <button type="button" class="btn small primary" (click)="saveEditedSensor()">Guardar</button>
+                    <button type="button" class="btn small ghost" (click)="cancelEditingSensor()">Cancelar</button>
+                  </div>
+                </li>
+              } @else {
+                <li>
+                  <span>{{ cambio.date }} · @if (cambio.time) { {{ cambio.time }} } @else { <span class="muted">sin hora</span> }</span>
+                  <span class="mon-sensor-actions">
+                    <button type="button" class="btn small ghost" (click)="startEditingSensor(cambio)" [attr.aria-label]="'Editar el cambio de sensor del ' + cambio.date">
+                      {{ cambio.time ? 'Editar' : 'Añadir hora' }}
+                    </button>
+                    <button type="button" class="icon-btn" (click)="removeSensor(cambio.date)" [attr.aria-label]="'Quitar el cambio de sensor del ' + cambio.date">×</button>
+                  </span>
+                </li>
+              }
             }
           </ul>
         }
@@ -233,11 +274,24 @@ export class MonitorPanel {
   protected readonly time = formatearHora;
 
   protected readonly calibracionActual = this.calib.calibracion;
-  protected readonly newSensor = signal(fechaDeHoy());
+  protected readonly newSensorDate = signal(fechaDeHoy());
+  protected readonly newSensorTime = signal(nowTime());
+  /** Fecha guardada del cambio que se está editando ('' si ninguno) y los valores del formulario de edición. */
+  protected readonly editedChangeDate = signal('');
+  protected readonly editedDate = signal('');
+  protected readonly editedTime = signal('');
   protected readonly mensaje = signal('');
 
-  protected readonly sensors = computed(() => [...(this.data.settings().sensors ?? [])].sort().reverse().slice(0, 12));
+  protected readonly sensorChanges = computed<SensorChange[]>(() => this.allSensorChanges().reverse().slice(0, 12));
   protected readonly currentDay = computed(() => sensorDayOf(fechaDeHoy(), this.data.settings().sensors));
+
+  /** Cuándo caduca el sensor actual («15/1 a las 10:30»), o '' si no se anotó la hora del cambio. */
+  protected readonly currentExpiry = computed(() => {
+    const ultimoCambio = this.sensorChanges().find((cambio) => cambio.date <= fechaDeHoy());
+    if (!ultimoCambio?.time) return '';
+    const caducidad = sensorExpiresAt(ultimoCambio.date, ultimoCambio.time);
+    return `${caducidad.getDate()}/${caducidad.getMonth() + 1} a las ${caducidad.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
+  });
 
   constructor() {
     void this.calib.reload(); // la pestaña siempre enseña datos al día
@@ -292,25 +346,69 @@ export class MonitorPanel {
   }
 
   /* ---- cambios de sensor ---- */
+  /** Todos los cambios anotados, del más antiguo al más reciente. */
+  private allSensorChanges(): SensorChange[] {
+    const { sensors, sensorChangeTimes } = this.data.settings();
+    return [...(sensors ?? [])].sort().map((date) => ({ date, time: sensorChangeTimes?.[date] ?? '' }));
+  }
+
   protected addSensor(): void {
-    const fecha = this.newSensor();
+    const nuevoCambio: SensorChange = { date: this.newSensorDate(), time: this.newSensorTime() };
+    const cambiosAnotados = this.allSensorChanges();
+    if (!this.validateSensorChange(nuevoCambio, cambiosAnotados)) return;
+    this.saveSensorChanges([...cambiosAnotados, nuevoCambio]);
+    this.mensaje.set(`Cambio de sensor anotado el ${this.describe(nuevoCambio)}.`);
+  }
+
+  protected startEditingSensor(cambio: SensorChange): void {
     this.mensaje.set('');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha > fechaDeHoy()) {
-      this.mensaje.set('Elige una fecha válida (no puede ser futura).');
-      return;
-    }
-    const list = [...new Set([...(this.data.settings().sensors ?? []), fecha])].sort();
-    this.saveSensors(list);
-    this.mensaje.set(`Cambio de sensor anotado el ${fecha}.`);
+    this.editedChangeDate.set(cambio.date);
+    this.editedDate.set(cambio.date);
+    this.editedTime.set(cambio.time);
+  }
+
+  protected cancelEditingSensor(): void {
+    this.mensaje.set('');
+    this.editedChangeDate.set('');
+  }
+
+  protected saveEditedSensor(): void {
+    const cambioEditado: SensorChange = { date: this.editedDate(), time: this.editedTime() };
+    const otrosCambios = this.allSensorChanges().filter((cambio) => cambio.date !== this.editedChangeDate());
+    if (!this.validateSensorChange(cambioEditado, otrosCambios)) return;
+    this.saveSensorChanges([...otrosCambios, cambioEditado]);
+    this.editedChangeDate.set('');
+    this.mensaje.set(`Cambio de sensor guardado: ${this.describe(cambioEditado)}.`);
   }
 
   protected removeSensor(fecha: string): void {
     if (!confirm(`¿Quitar el cambio de sensor del ${fecha}? Los pares de esos días dejarán de contar con su día de sensor.`)) return;
-    this.saveSensors((this.data.settings().sensors ?? []).filter((fechaGuardada) => fechaGuardada !== fecha));
+    this.saveSensorChanges(this.allSensorChanges().filter((cambio) => cambio.date !== fecha));
   }
 
-  private saveSensors(list: string[]): void {
-    this.data.settings.update((ajustes) => ({ ...ajustes, sensors: list }));
+  private describe(cambio: SensorChange): string {
+    return cambio.time ? `${cambio.date} a las ${cambio.time}` : `${cambio.date} (sin hora)`;
+  }
+
+  /** Comprueba fecha y hora; si algo no vale, lo explica en el mensaje. La hora puede faltar en cambios antiguos que no se recuerden. */
+  private validateSensorChange(cambio: SensorChange, otrosCambios: readonly SensorChange[]): boolean {
+    this.mensaje.set('');
+    const ahora = `${fechaDeHoy()} ${nowTime()}`;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cambio.date) || cambio.date > fechaDeHoy() || (cambio.time && !isValidTime(cambio.time)) || (cambio.time && `${cambio.date} ${cambio.time}` > ahora)) {
+      this.mensaje.set('Elige una fecha y una hora válidas (no pueden ser futuras).');
+      return false;
+    }
+    if (otrosCambios.some((otroCambio) => otroCambio.date === cambio.date)) {
+      this.mensaje.set(`Ya hay un cambio de sensor anotado el ${cambio.date}: edítalo en la lista.`);
+      return false;
+    }
+    return true;
+  }
+
+  private saveSensorChanges(cambios: readonly SensorChange[]): void {
+    const sensors = cambios.map((cambio) => cambio.date).sort();
+    const sensorChangeTimes = Object.fromEntries(cambios.filter((cambio) => cambio.time).map((cambio) => [cambio.date, cambio.time]));
+    this.data.settings.update((ajustes) => ({ ...ajustes, sensors, sensorChangeTimes }));
     void this.data.saveSettings(this.data.settings());
     this.calib.recompute();
   }
