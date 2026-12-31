@@ -83,7 +83,7 @@
         } @else {
           <p class="muted">
             Hay {{ resumen.comidasConAlimentos }} {{ resumen.comidasConAlimentos === 1 ? 'comida' : 'comidas' }} con alimentos y {{ resumen.comidasValoradas }} con una glucemia posterior para saber cómo {{ resumen.comidasConAlimentos === 1 ? 'fue' : 'fueron' }}.
-            Para recomendar evitar un alimento, tiene que haberse tomado al menos 4 veces en 3 días distintos y salir claramente peor que el resto.
+            Para recomendar evitar un alimento con hidratos, o una combinación, tiene que haberse tomado al menos 4 veces en 3 días distintos y salir claramente peor que el resto.
           </p>
         }
       </section>
@@ -97,6 +97,20 @@
             <h4>{{ indicio.titulo }}</h4>
             <p>{{ indicio.consejo }}</p>
             <p class="muted small">{{ indicio.motivo }}</p>
+          </article>
+        }
+      </section>
+    }
+
+    @if (resumen.avisosSinHidratos.length) {
+      <section class="card">
+        <h3>Sin hidratos anotados, pero coinciden con picos</h3>
+        <p class="muted small">No suben la glucemia por sí solos: puede influir con qué se combinan, o ser casualidad.</p>
+        @for (aviso of resumen.avisosSinHidratos; track aviso.id) {
+          <article class="recomendacion">
+            <h4>{{ aviso.titulo }}</h4>
+            <p>{{ aviso.consejo }}</p>
+            <p class="muted small">{{ aviso.motivo }}</p>
           </article>
         }
       </section>

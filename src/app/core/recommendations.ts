@@ -5,6 +5,7 @@
  * hora, un suplemento…) frente a las que no la tienen, y solo se recomienda algo si se repite lo bastante y es difícil que sea casualidad:
  *  - casos, días y picos mínimos (constantes de abajo);
  *  - prueba exacta de Fisher, corregida por el número de comparaciones (Benjamini–Hochberg): al probar decenas de alimentos, alguno saldría mal por azar;
+ *  - solo se señalan alimentos con hidratos y combinaciones de ellos; de los que no los tienen anotados se avisa aparte, por si influye con qué se combinan;
  *  - el modelo predictivo (ajustado a esta persona y, si está activa, con la corrección de TensorFlow) dice si la subida se sale de lo que ya
  *    explican las raciones y la insulina anotadas. Así se distingue «este alimento sube más de lo esperable» de «había más raciones o menos insulina».
  *
@@ -13,10 +14,11 @@
  */
 import { median, sensorAt } from './calibration';
 import { DateRange, Period, UMBRAL_HIPER, UMBRAL_HIPO } from './evolution';
-import { Episode as ComidaValorada, MIN_WINDOW, SKIP_FIRST_MIN, WINDOW_MIN, buildEpisodes } from './food-patterns';
+import { Episode as ComidaValorada, MIN_WINDOW, SKIP_FIRST_MIN, WINDOW_MIN, avisoSinHidratos, buildEpisodes, clavesConHidratos, describirIntervalos, detalleDeAcompanantes, intervalosDePicos } from './food-patterns';
 import { DayRecord, Food, Meal, Settings } from './models';
 import { analyzeNights, findingsOf } from './overnight';
 import { Episode as PrevisionComida, Level, ModelFit, ResidualHook, actividadesDelDia, analyzeDay, formatearHora, horaAMinutos, mealRations, planCarbs, predictedAt } from './predict';
+import { corteDeAzar, probabilidadPorAzar } from './probabilidad-por-azar';
 import { addDays, formatearNumero, formatearRaciones, textoAFecha } from './util';
 
 /* ---------------- parámetros ---------------- */
@@ -31,8 +33,6 @@ export const CASOS_COMPARACION_MINIMOS = 4;
 /** Fracción mínima de casos con pico y diferencia mínima con el resto. */
 export const FRACCION_MINIMA_CON_PICO = 0.5;
 export const DIFERENCIA_MINIMA = 0.2;
-/** Proporción de falsas pautas que se tolera entre las que se enseñan (Benjamini–Hochberg). */
-export const FALSOS_HALLAZGOS_TOLERADOS = 0.1;
 /** Diferencia (mg/dL) entre lo medido y lo previsto a partir de la cual se dice que el modelo no explica la subida o la bajada. */
 export const DESVIACION_RELEVANTE = 20;
 /** Fracción de actividades con bajada a partir de la cual se recomienda preparar un suplemento. */
@@ -47,6 +47,7 @@ export const GLUCEMIA_MINIMA_PARA_ESPERAR = 100;
 export const CASOS_MINIMOS_INDICIO = 2;
 export const PROBABILIDAD_MAXIMA_INDICIO = 0.2;
 export const MAXIMO_INDICIOS = 4;
+export const MAXIMO_AVISOS_SIN_HIDRATOS = 3;
 export const UMBRAL_HIPO_IMPORTANTE = 54;
 export const UMBRAL_HIPER_IMPORTANTE = 250;
 /** Referencias generales de las guías pediátricas de ejercicio (EASD/ISPAD 2020): empezar desde 90 mg/dL; por encima de 270, mirar cetonas. */
@@ -105,6 +106,8 @@ export interface ResumenRecomendaciones {
   periodoConDatos: boolean;
   /** Alimentos que apuntan a subidas o bajadas pero aún no se repiten lo bastante para recomendar nada. */
   indiciosDeAlimentos: Recomendacion[];
+  /** Alimentos sin hidratos anotados que coinciden con picos: por sí solos no los explican, así que solo se avisa de mirar con qué se combinan. */
+  avisosSinHidratos: Recomendacion[];
   /** Comidas con alimentos anotados del historial, y cuántas tienen una glucemia posterior con la que valorarlas. */
   comidasConAlimentos: number;
   /** Qué anotar para que las recomendaciones mejoren. */
@@ -162,40 +165,11 @@ interface PautaCandidata {
 
 /* ---------------- estadística ---------------- */
 
-const logaritmosFactoriales: number[] = [0];
-function logaritmoFactorial(numero: number): number {
-  for (let siguiente = logaritmosFactoriales.length; siguiente <= numero; siguiente++) logaritmosFactoriales.push(logaritmosFactoriales[siguiente - 1] + Math.log(siguiente));
-  return logaritmosFactoriales[numero];
-}
-const logaritmoCombinaciones = (total: number, elegidos: number): number => logaritmoFactorial(total) - logaritmoFactorial(elegidos) - logaritmoFactorial(total - elegidos);
-
-/** Prueba exacta de Fisher (una cola): probabilidad de ver por azar tantos picos o más en el grupo. */
-export function probabilidadPorAzar(picosGrupo: number, casosGrupo: number, picosResto: number, casosResto: number): number {
-  const picosTotales = picosGrupo + picosResto;
-  const casosTotales = casosGrupo + casosResto;
-  let probabilidad = 0;
-  for (let picos = picosGrupo; picos <= Math.min(casosGrupo, picosTotales); picos++) {
-    if (picosTotales - picos > casosResto) continue;
-    probabilidad += Math.exp(logaritmoCombinaciones(casosGrupo, picos) + logaritmoCombinaciones(casosResto, picosTotales - picos) - logaritmoCombinaciones(casosTotales, picosTotales));
-  }
-  return Math.min(1, probabilidad);
-}
-
 /** ¿Podría el grupo llegar a ser significativo con el reparto más claro posible? Si no, ni se prueba (no gasta comparaciones). */
 const puedeSerConcluyente = (casosGrupo: number, picosTotales: number, casosResto: number): boolean => {
   const picosMaximos = Math.min(casosGrupo, picosTotales);
   return probabilidadPorAzar(picosMaximos, casosGrupo, picosTotales - picosMaximos, casosResto) <= 0.05;
 };
-
-/** Corte de Benjamini–Hochberg: probabilidad máxima que se acepta con esta lista de comparaciones (−1 si ninguna pasa). */
-export function corteDeAzar(probabilidades: number[]): number {
-  const ordenadas = [...probabilidades].sort((primera, segunda) => primera - segunda);
-  let corte = -1;
-  ordenadas.forEach((probabilidad, posicion) => {
-    if (probabilidad <= (FALSOS_HALLAZGOS_TOLERADOS * (posicion + 1)) / ordenadas.length) corte = probabilidad;
-  });
-  return corte;
-}
 
 interface Comparacion {
   casos: number;
@@ -336,11 +310,11 @@ const minutoDeComida = (comida: Meal): number | null => horaAMinutos(comida.food
  * Glucemias que cuentan como resultado de una comida: hasta 4 h después o hasta que empieza la siguiente. La medición de antes de la comida siguiente
  * sí cuenta (con capilares suele ser la única que hay), y las de la cena siguen después de medianoche.
  */
-function glucemiasTrasLaComida(inicioComida: number, iniciosDeComida: number[], lineaDeTiempo: LineaDeTiempo): number[] {
+function glucemiasTrasLaComida(inicioComida: number, iniciosDeComida: number[], lineaDeTiempo: LineaDeTiempo): Lectura[] {
   const comidaSiguiente = iniciosDeComida.find((inicio) => inicio > inicioComida + 5) ?? Infinity;
   const final = Math.min(inicioComida + WINDOW_MIN, comidaSiguiente);
   if (final - inicioComida < MIN_WINDOW) return [];
-  return lineaDeTiempo.entre(inicioComida + SKIP_FIRST_MIN, final + 1).map((lectura) => lectura.glucemia);
+  return lineaDeTiempo.entre(inicioComida + SKIP_FIRST_MIN, final + 1);
 }
 
 function reunirComidas(entrada: EntradaRecomendaciones, dias: DayRecord[], lineaDeTiempo: LineaDeTiempo): CasoComida[] {
@@ -361,12 +335,17 @@ function reunirComidas(entrada: EntradaRecomendaciones, dias: DayRecord[], linea
       const minutoInsulina = horaAMinutos(comida.before?.time);
       const minutoInicioComida = horaAMinutos(comida.foodTime);
       const espera = minutoInsulina !== null && minutoInicioComida !== null && (comida.before.units ?? 0) > 0 ? minutoInicioComida - minutoInsulina : null;
-      const glucemiasPosteriores = glucemiasTrasLaComida(lineaDeTiempo.inicioDelDia(dia.date) + comidaValorada.t, iniciosDeComida, lineaDeTiempo);
+      const inicioDelDia = lineaDeTiempo.inicioDelDia(dia.date);
+      const lecturasPosteriores = glucemiasTrasLaComida(inicioDelDia + comidaValorada.t, iniciosDeComida, lineaDeTiempo);
+      const lecturasAltas = lecturasPosteriores.filter((lectura) => lectura.glucemia > UMBRAL_HIPER);
+      const lecturasBajas = lecturasPosteriores.filter((lectura) => lectura.glucemia < UMBRAL_HIPO);
       casos.push({
         ...comidaValorada,
-        evaluable: glucemiasPosteriores.length > 0,
-        hyper: glucemiasPosteriores.some((glucemia) => glucemia > UMBRAL_HIPER),
-        hypo: glucemiasPosteriores.some((glucemia) => glucemia < UMBRAL_HIPO),
+        evaluable: lecturasPosteriores.length > 0,
+        hyper: lecturasAltas.length > 0,
+        hypo: lecturasBajas.length > 0,
+        minutoDelMaximo: lecturasAltas.length ? lecturasAltas.reduce((masAlta, lectura) => (lectura.glucemia > masAlta.glucemia ? lectura : masAlta)).minuto - inicioDelDia : null,
+        minutoDelMinimo: lecturasBajas.length ? lecturasBajas.reduce((masBaja, lectura) => (lectura.glucemia < masBaja.glucemia ? lectura : masBaja)).minuto - inicioDelDia : null,
         idComida: comida.injectionId,
         raciones: mealRations(comida, entrada.alimentos),
         glucemiaPrevia: comida.before?.value ?? null,
@@ -443,12 +422,12 @@ interface GrupoDeAlimentos {
   casos: CasoComida[];
 }
 
-/** Comidas que llevan cada alimento y cada pareja de alimentos. */
-function agruparPorAlimentos(casos: CasoComida[]): { alimentos: Map<string, GrupoDeAlimentos>; parejas: Map<string, GrupoDeAlimentos & { claves: [string, string] }> } {
+/** Comidas que llevan cada alimento y cada pareja de alimentos, de entre los que cumplen la condición. */
+function agruparPorAlimentos(casos: CasoComida[], seTieneEnCuenta: (claveAlimento: string) => boolean): { alimentos: Map<string, GrupoDeAlimentos>; parejas: Map<string, GrupoDeAlimentos & { claves: [string, string] }> } {
   const alimentos = new Map<string, GrupoDeAlimentos>();
   const parejas = new Map<string, GrupoDeAlimentos & { claves: [string, string] }>();
   for (const caso of casos) {
-    const ordenados = [...caso.foods].sort((primero, segundo) => primero.key.localeCompare(segundo.key));
+    const ordenados = caso.foods.filter((alimento) => seTieneEnCuenta(alimento.key)).sort((primero, segundo) => primero.key.localeCompare(segundo.key));
     ordenados.forEach((alimento, posicion) => {
       const grupo = alimentos.get(alimento.key) ?? { clave: alimento.key, nombres: [alimento.label], casos: [] };
       grupo.casos.push(caso);
@@ -508,12 +487,72 @@ function comidasComparables(grupo: CasoComida[], todas: CasoComida[]): { resto: 
   };
 }
 
-function recomendarAlimentos(comidas: CasoComida[], estaEnPeriodo: EstaEnPeriodo): { recomendaciones: Recomendacion[]; indicios: Recomendacion[] } {
-  const recomendaciones: Recomendacion[] = [];
-  const candidatasIndicio: Array<PautaCandidata & { alimento: string }> = [];
+interface CandidataIndicio extends PautaCandidata {
+  clavesAlimentos: string[];
+  nombres: string[];
+}
+
+/** Pocas coincidencias, pero más de las que cabría esperar: se enseña como algo a vigilar, sin recomendar evitarlo. */
+const esIndicio = (comparacion: Comparacion, superaLoEsperado: boolean): boolean =>
+  superaLoEsperado &&
+  comparacion.picos >= CASOS_MINIMOS_INDICIO &&
+  comparacion.dias >= CASOS_MINIMOS_INDICIO &&
+  comparacion.fraccion >= FRACCION_MINIMA_CON_PICO &&
+  comparacion.probabilidad <= PROBABILIDAD_MAXIMA_INDICIO;
+
+const porMenorProbabilidad = (primera: PautaCandidata, segunda: PautaCandidata): number => primera.probabilidadPorAzar - segunda.probabilidadPorAzar;
+
+/**
+ * Alimentos sin hidratos anotados que coinciden con picos. No suben la glucemia por sí solos, así que nunca se recomienda evitarlos ni entran en las
+ * comparaciones de los demás: solo se avisa de mirar con qué se combinan y a qué horas llegan los picos.
+ */
+function avisarDeAlimentosSinHidratos(comidas: CasoComida[], conHidratos: Set<string>, estaEnPeriodo: EstaEnPeriodo): Recomendacion[] {
+  const candidatas: CandidataIndicio[] = [];
   for (const tipoPico of ['hipo', 'hiper'] as const) {
     const tienePico = (caso: CasoComida): boolean => (tipoPico === 'hiper' ? caso.hyper : caso.hypo);
     const valorables = comidas.filter((caso) => caso.evaluable && (tipoPico === 'hiper' ? caso.hyperEligible : caso.hypoEligible));
+    for (const grupo of agruparPorAlimentos(valorables, (clave) => !conHidratos.has(clave)).alimentos.values()) {
+      const { resto, fraccionEsperada } = comidasComparables(grupo.casos, valorables);
+      const comparacion = comparar(grupo.casos, resto, tienePico, fechaDeComida);
+      if (!esIndicio(comparacion, comparacion.fraccion - fraccionEsperada(tienePico) >= DIFERENCIA_MINIMA)) continue;
+      const nombre = grupo.nombres[0];
+      const descripcionPico = tipoPico === 'hiper' ? `pasó de ${UMBRAL_HIPER} mg/dL` : `bajó de ${UMBRAL_HIPO} mg/dL`;
+      candidatas.push({
+        clavesAlimentos: [grupo.clave],
+        nombres: grupo.nombres,
+        probabilidadPorAzar: comparacion.probabilidad,
+        recomendacion: {
+          id: `sinHidratos|${tipoPico}|${grupo.clave}`,
+          categoria: 'alimentos',
+          nivel: 'info',
+          titulo: `«${nombre}»: mira con qué se combina`,
+          consejo: avisoSinHidratos(grupo.clave, nombre, grupo.casos, tipoPico),
+          motivo: `En ${deTantas(comparacion.picos, comparacion.casos)} comidas la glucemia ${descripcionPico} en las 4 h siguientes, frente a ${deTantas(comparacion.picosResto, comparacion.casosResto)} sin ese alimento.${detalleDeAcompanantes(grupo.clave, valorables, conHidratos, tipoPico)}`,
+          casos: comparacion.casos,
+          casosEnPeriodo: contarEnPeriodo(grupo.casos, fechaDeComida, estaEnPeriodo),
+          confianza: 'media',
+        },
+      });
+    }
+  }
+  const alimentosYaVistos = new Set<string>();
+  return candidatas
+    .sort(porMenorProbabilidad)
+    .filter(({ clavesAlimentos: [clave] }) => !alimentosYaVistos.has(clave) && alimentosYaVistos.add(clave))
+    .slice(0, MAXIMO_AVISOS_SIN_HIDRATOS)
+    .map((candidata) => candidata.recomendacion);
+}
+
+/** Alimentos con hidratos, y combinaciones de ellos, que salen peor que el resto de las comidas con hidratos. */
+function recomendarAlimentos(comidas: CasoComida[], conHidratos: Set<string>, estaEnPeriodo: EstaEnPeriodo): { recomendaciones: Recomendacion[]; indicios: Recomendacion[] } {
+  const recomendaciones: Recomendacion[] = [];
+  const indiciosDeParejas: CandidataIndicio[] = [];
+  const indiciosDeAlimentos: CandidataIndicio[] = [];
+  // una comida sin hidratos casi nunca sube: compararla con las demás haría parecer malo a cualquier alimento con hidratos
+  const comidasConHidratos = comidas.filter((caso) => caso.foods.some((alimento) => conHidratos.has(alimento.key)));
+  for (const tipoPico of ['hipo', 'hiper'] as const) {
+    const tienePico = (caso: CasoComida): boolean => (tipoPico === 'hiper' ? caso.hyper : caso.hypo);
+    const valorables = comidasConHidratos.filter((caso) => caso.evaluable && (tipoPico === 'hiper' ? caso.hyperEligible : caso.hypoEligible));
     const comparacionesHechas: number[] = [];
     const candidatasPareja: CandidataAlimentos[] = [];
     const candidatasAlimento: CandidataAlimentos[] = [];
@@ -522,11 +561,12 @@ function recomendarAlimentos(comidas: CasoComida[], estaEnPeriodo: EstaEnPeriodo
       const esTodasLasComidas = idComida === TODAS_LAS_COMIDAS;
       if (!casosComida.length) continue;
       const nombreComida = comidaConArticulo(casosComida[casosComida.length - 1].meal);
-      const { alimentos, parejas } = agruparPorAlimentos(casosComida);
+      const { alimentos, parejas } = agruparPorAlimentos(casosComida, (clave) => conHidratos.has(clave));
       const descripcionPico = tipoPico === 'hiper' ? `pasó de ${UMBRAL_HIPER} mg/dL` : `bajó de ${UMBRAL_HIPO} mg/dL`;
       const redactar = (nombres: string[], casosGrupo: CasoComida[], comparacion: Comparacion, categoria: 'alimentos' | 'combinaciones', alternativas: string[]): Recomendacion => {
         const modelo = lecturaDelModelo(casosGrupo, tipoPico);
         const nombreGrupo = listaDeTexto(nombres.map((nombre) => `«${nombre}»`));
+        const intervaloDeLosPicos = describirIntervalos(intervalosDePicos(casosGrupo, tipoPico));
         const enComida = esTodasLasComidas ? 'en cualquier comida' : `en ${nombreComida}`;
         const sonVarios = nombres.length > 1;
         const titulo = modelo.explicadoPorCantidadOInsulina
@@ -542,20 +582,38 @@ function recomendarAlimentos(comidas: CasoComida[], estaEnPeriodo: EstaEnPeriodo
               : sonVarios
                 ? `Tómalos en comidas distintas o cambia uno de los dos.${alternativa}`
                 : `Cámbialo por otro alimento con las mismas raciones o déjalo para otra comida.${alternativa}`
-            : `Si lo tomas, comprueba que se come todo lo anotado, mide a las 2 h y ten a mano hidratos rápidos.${alternativa}`;
+            : `Si ${sonVarios ? 'los tomas juntos' : 'lo tomas'}, comprueba que se come todo lo anotado, mide a las 2 h y ten a mano hidratos rápidos.${alternativa}`;
         return {
           id: `${categoria}|${tipoPico}|${idComida}|${nombres.join('+')}`,
           categoria,
           nivel: tipoPico === 'hipo' ? 'alerta' : 'atencion',
           titulo,
           consejo,
-          motivo: `En ${deTantas(comparacion.picos, comparacion.casos)} comidas la glucemia ${descripcionPico} en las 4 h siguientes, frente a ${deTantas(comparacion.picosResto, comparacion.casosResto)} sin ${sonVarios ? 'esa combinación' : 'ese alimento'}.${modelo.texto}`,
+          motivo: `En ${deTantas(comparacion.picos, comparacion.casos)} comidas la glucemia ${descripcionPico} en las 4 h siguientes, frente a ${deTantas(comparacion.picosResto, comparacion.casosResto)} comidas con hidratos sin ${sonVarios ? 'esa combinación' : 'ese alimento'}. ${tipoPico === 'hiper' ? 'Los picos' : 'Las bajadas'} se registraron ${intervaloDeLosPicos}.${modelo.texto}`,
           casos: comparacion.casos,
           casosEnPeriodo: contarEnPeriodo(casosGrupo, fechaDeComida, estaEnPeriodo),
           confianza: confianzaDe(comparacion),
         };
       };
-      // alternativas: alimentos con hidratos o sin ellos que en esa misma comida casi nunca acaban en pico
+      const redactarIndicio = (nombres: string[], clavesAlimentos: string[], casosGrupo: CasoComida[], comparacion: Comparacion, categoria: 'alimentos' | 'combinaciones'): CandidataIndicio => {
+        const base = redactar(nombres, casosGrupo, comparacion, categoria, []);
+        const nombreGrupo = listaDeTexto(nombres.map((nombre) => `«${nombre}»`));
+        const sonVarios = nombres.length > 1;
+        return {
+          clavesAlimentos,
+          nombres,
+          probabilidadPorAzar: comparacion.probabilidad,
+          recomendacion: {
+            ...base,
+            id: `indicio|${base.id}`,
+            nivel: 'info',
+            titulo: `Vigila ${sonVarios ? 'la combinación de ' : ''}${nombreGrupo} ${esTodasLasComidas ? '' : `en ${nombreComida} `}por si ${tipoPico === 'hiper' ? 'sube' : 'baja'} la glucemia`,
+            consejo: `La próxima vez, mide a las 2 h y anota bien las raciones. Aún no hay motivo para dejar de ${sonVarios ? 'tomarlos juntos' : 'tomarlo'}.`,
+            confianza: 'media',
+          },
+        };
+      };
+      // alternativas: alimentos con hidratos que en esa misma comida casi nunca acaban en pico (uno sin hidratos no sustituye las raciones)
       const vanBien = [...alimentos.values()]
         .filter((grupo) => grupo.casos.length >= CASOS_MINIMOS && new Set(grupo.casos.map(fechaDeComida)).size >= DIAS_MINIMOS && grupo.casos.every((caso) => !caso.hypo) && grupo.casos.filter((caso) => caso.hyper).length / grupo.casos.length <= 0.15 && grupo.casos.some((caso) => caso.raciones > 0))
         .sort((primero, segundo) => segundo.casos.length - primero.casos.length)
@@ -567,21 +625,7 @@ function recomendarAlimentos(comidas: CasoComida[], estaEnPeriodo: EstaEnPeriodo
         const { resto, fraccionEsperada } = comidasComparables(grupo.casos, casosComida);
         const comparacion = comparar(grupo.casos, resto, tienePico, fechaDeComida);
         const superaLoEsperado = comparacion.fraccion - fraccionEsperada(tienePico) >= DIFERENCIA_MINIMA;
-        if (superaLoEsperado && comparacion.picos >= CASOS_MINIMOS_INDICIO && comparacion.dias >= CASOS_MINIMOS_INDICIO && comparacion.fraccion >= FRACCION_MINIMA_CON_PICO && comparacion.probabilidad <= PROBABILIDAD_MAXIMA_INDICIO) {
-          const base = redactar(grupo.nombres, grupo.casos, comparacion, 'alimentos', []);
-          candidatasIndicio.push({
-            alimento: grupo.clave,
-            probabilidadPorAzar: comparacion.probabilidad,
-            recomendacion: {
-              ...base,
-              id: `indicio|${base.id}`,
-              nivel: 'info',
-              titulo: `Vigila «${grupo.nombres[0]}» ${esTodasLasComidas ? '' : `en ${nombreComida} `}por si ${tipoPico === 'hiper' ? 'sube' : 'baja'} la glucemia`,
-              consejo: 'La próxima vez, mide a las 2 h y anota bien las raciones. Aún no hay motivo para dejar de tomarlo.',
-              confianza: 'media',
-            },
-          });
-        }
+        if (esIndicio(comparacion, superaLoEsperado)) indiciosDeAlimentos.push(redactarIndicio(grupo.nombres, [grupo.clave], grupo.casos, comparacion, 'alimentos'));
         if (!sePuedeComparar(comparacion)) continue;
         comparacionesHechas.push(comparacion.probabilidad);
         if (esPautaClara(comparacion) && superaLoEsperado) {
@@ -601,20 +645,22 @@ function recomendarAlimentos(comidas: CasoComida[], estaEnPeriodo: EstaEnPeriodo
         const comparacion = comparar(pareja.casos, resto, tienePico, fechaDeComida);
         // solo es una «combinación» si cada alimento también se ha tomado sin el otro: si no, no se puede saber cuál influye
         const porSeparado = pareja.claves.map((clave) => (alimentos.get(clave)?.casos ?? []).filter((caso) => !conPareja.has(caso)));
-        if (porSeparado.some((casos) => casos.length < 2) || !sePuedeComparar(comparacion)) continue;
-        comparacionesHechas.push(comparacion.probabilidad);
+        if (porSeparado.some((casos) => casos.length < 2)) continue;
         const peorPorSeparado = Math.max(...porSeparado.map((casos) => casos.filter(tienePico).length / casos.length));
-        if (esPautaClara(comparacion) && comparacion.fraccion - fraccionEsperada(tienePico) >= DIFERENCIA_MINIMA && comparacion.fraccion - peorPorSeparado >= DIFERENCIA_MINIMA) {
+        const superaLoEsperado = comparacion.fraccion - fraccionEsperada(tienePico) >= DIFERENCIA_MINIMA && comparacion.fraccion - peorPorSeparado >= DIFERENCIA_MINIMA;
+        if (esIndicio(comparacion, superaLoEsperado)) indiciosDeParejas.push(redactarIndicio(pareja.nombres, pareja.claves, pareja.casos, comparacion, 'combinaciones'));
+        if (!sePuedeComparar(comparacion)) continue;
+        comparacionesHechas.push(comparacion.probabilidad);
+        if (esPautaClara(comparacion) && superaLoEsperado) {
           candidatasPareja.push({ probabilidadPorAzar: comparacion.probabilidad, recomendacion: redactar(pareja.nombres, pareja.casos, comparacion, 'combinaciones', []), idComida, comidasDelGrupo: pareja.casos, fraccionResto: comparacion.fraccionResto });
         }
       }
     }
 
     const corte = corteDeAzar(comparacionesHechas);
-    const porMenorAzar = (primera: CandidataAlimentos, segunda: CandidataAlimentos): number => primera.probabilidadPorAzar - segunda.probabilidadPorAzar;
     // primero las combinaciones; después, lo que siga saliendo mal al quitar las comidas de una pauta ya aceptada
     const aceptadas: CandidataAlimentos[] = [];
-    for (const candidata of [...candidatasPareja.sort(porMenorAzar), ...candidatasAlimento.sort(porMenorAzar)]) {
+    for (const candidata of [...candidatasPareja.sort(porMenorProbabilidad), ...candidatasAlimento.sort(porMenorProbabilidad)]) {
       if (candidata.probabilidadPorAzar > corte) continue;
       const yaExplicada = aceptadas.some((aceptada) => {
         if (aceptada.idComida !== candidata.idComida && aceptada.idComida !== TODAS_LAS_COMIDAS && candidata.idComida !== TODAS_LAS_COMIDAS) return false;
@@ -627,14 +673,13 @@ function recomendarAlimentos(comidas: CasoComida[], estaEnPeriodo: EstaEnPeriodo
     }
     recomendaciones.push(...aceptadas.map((aceptada) => aceptada.recomendacion));
   }
-  // un indicio por alimento, el más claro, y ninguno de un alimento sobre el que ya hay una recomendación
+  // primero las combinaciones (ya son peores que cada alimento por separado); un solo indicio por alimento y ninguno de los que ya tienen recomendación
   const alimentosYaVistos = new Set<string>();
-  const indicios = candidatasIndicio
-    .sort((primera, segunda) => primera.probabilidadPorAzar - segunda.probabilidadPorAzar)
-    .filter(({ alimento, recomendacion }) => {
-      const nombreEntreComillas = /«[^»]+»/.exec(recomendacion.titulo)?.[0] ?? '';
-      if (alimentosYaVistos.has(alimento) || recomendaciones.some((aceptada) => aceptada.titulo.includes(nombreEntreComillas))) return false;
-      alimentosYaVistos.add(alimento);
+  const indicios = [...indiciosDeParejas.sort(porMenorProbabilidad), ...indiciosDeAlimentos.sort(porMenorProbabilidad)]
+    .filter(({ clavesAlimentos, nombres }) => {
+      const yaTieneRecomendacion = nombres.some((nombre) => recomendaciones.some((aceptada) => aceptada.titulo.includes(`«${nombre}»`)));
+      if (yaTieneRecomendacion || clavesAlimentos.some((clave) => alimentosYaVistos.has(clave))) return false;
+      clavesAlimentos.forEach((clave) => alimentosYaVistos.add(clave));
       return true;
     })
     .slice(0, MAXIMO_INDICIOS)
@@ -1101,7 +1146,7 @@ const PRIORIDAD_NIVEL: Record<Level, number> = { alerta: 0, atencion: 1, ok: 2, 
 
 export function construirRecomendaciones(entrada: EntradaRecomendaciones): ResumenRecomendaciones {
   const dias = entrada.registros.filter((dia) => dia.date <= entrada.rango.to).sort((primero, segundo) => primero.date.localeCompare(segundo.date));
-  if (!dias.length) return { hechos: [], delPeriodo: [], otrasAprendidas: [], comidasValoradas: 0, actividadesValoradas: 0, diasConDatos: 0, periodoConDatos: false, indiciosDeAlimentos: [], comidasConAlimentos: 0, datosQueFaltan: [] };
+  if (!dias.length) return { hechos: [], delPeriodo: [], otrasAprendidas: [], comidasValoradas: 0, actividadesValoradas: 0, diasConDatos: 0, periodoConDatos: false, indiciosDeAlimentos: [], avisosSinHidratos: [], comidasConAlimentos: 0, datosQueFaltan: [] };
 
   const estaEnPeriodo: EstaEnPeriodo = (fecha) => fecha >= entrada.rango.from && fecha <= entrada.rango.to;
   const lineaDeTiempo = new LineaDeTiempo(dias);
@@ -1109,7 +1154,8 @@ export function construirRecomendaciones(entrada: EntradaRecomendaciones): Resum
   const actividades = reunirActividades(dias, lineaDeTiempo);
   const { hechos, conDatos } = describirPeriodo(entrada, dias, lineaDeTiempo, actividades);
 
-  const deAlimentos = recomendarAlimentos(comidas, estaEnPeriodo);
+  const conHidratos = clavesConHidratos(comidas);
+  const deAlimentos = recomendarAlimentos(comidas, conHidratos, estaEnPeriodo);
   const todas = [
     ...deAlimentos.recomendaciones,
     ...recomendarSuplementos(actividades, estaEnPeriodo),
@@ -1135,6 +1181,7 @@ export function construirRecomendaciones(entrada: EntradaRecomendaciones): Resum
     diasConDatos: dias.filter((dia) => lecturasDelDia(dia).length > 0).length,
     periodoConDatos: conDatos,
     indiciosDeAlimentos: deAlimentos.indicios,
+    avisosSinHidratos: avisarDeAlimentosSinHidratos(comidas, conHidratos, estaEnPeriodo),
     comidasConAlimentos: dias.reduce((suma, dia) => suma + (dia.meals ?? []).filter((comida) => comida.items?.some((alimento) => alimento.name?.trim())).length, 0),
     datosQueFaltan: detectarDatosQueFaltan(dias, comidas, actividades, entrada.ajustes),
   };

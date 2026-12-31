@@ -3,13 +3,15 @@ import { AnalysisService } from '../core/analysis.service';
 import { CalibrationService } from '../core/calibration.service';
 import { ResidualAiService } from '../core/residual-ai.service';
 import { DataService } from '../core/data.service';
-import { FoodPatterns, foodPatterns } from '../core/food-patterns';
+import { FoodPatterns, avisosParaLaPrevision, foodPatterns } from '../core/food-patterns';
 import { DayRecord } from '../core/models';
 import { DayAnalysis, Level, PatternFinding, analyzeDay, analyzePatterns, formatearHora, mealCarbs, modelFit, residualHook } from '../core/predict';
 import { addDays, jsonCanonico, formatearNumero } from '../core/util';
 import { GlucoseChart } from './glucose-chart';
 
 const LEVEL_ICON: Record<Level, string> = { alerta: '⚠', atencion: '!', info: 'i', ok: '✓' };
+/** Días anteriores en los que se buscan alimentos y combinaciones que acaban en pico, para avisar junto a la previsión. */
+const DIAS_DE_PATRONES_PARA_LA_PREVISION = 90;
 const CONF: Record<'alta' | 'media' | 'baja', string> = { alta: 'Fiabilidad alta', media: 'Fiabilidad media', baja: 'Fiabilidad baja' };
 
 /**
@@ -148,13 +150,37 @@ export class DayCurve implements DoCheck {
       this.huellaAjustes = setKey;
       this.calib.refit(); // si cambian el factor o la ratio, el ajuste anterior ya no vale
     }
-    const key = jsonCanonico([this.day(), ajustes.isf, ajustes.model, ajustes.gramsPerRation, ajustes.unitsPerRation, ajustes.targetGlucose, this.data.foods().length, modelFit(), this.iaResiduos.version()]);
+    const key = jsonCanonico([this.day(), ajustes.isf, ajustes.model, ajustes.gramsPerRation, ajustes.unitsPerRation, ajustes.targetGlucose, this.data.foods().length, modelFit(), this.iaResiduos.version(), this.calib.history().length]);
     if (key === this.huellaAnalisis) return;
     this.huellaAnalisis = key;
     const analisis = analyzeDay(this.day(), ajustes, this.data.foods(), modelFit(), residualHook());
+    this.avisarDeAlimentosRepetidos(analisis);
     this.analisisCalculado.set(analisis);
     // la banda necesita el historial: se carga una vez por sesión, solo si hay alguna curva prevista que dibujar
     if (analisis.episodes.some((episodio) => episodio.points.length > 1) && !this.calib.error()) void this.analysisSvc.ensure();
+  }
+
+  /** Patrones de alimentos anteriores al día que se ve: los de ese mismo día o los posteriores no se conocían al hacer la previsión. */
+  private readonly patronesAnteriores = computed(() => {
+    const fecha = this.day().date;
+    const primeraFecha = addDays(fecha, -DIAS_DE_PATRONES_PARA_LA_PREVISION);
+    return foodPatterns(
+      this.calib.history().filter((dia) => dia.date >= primeraFecha && dia.date < fecha),
+      this.data.foods(),
+    );
+  });
+
+  /** Añade a la previsión de cada comida lo que ya se ha repetido con sus alimentos. No cambia la curva. */
+  private avisarDeAlimentosRepetidos(analisis: DayAnalysis): void {
+    const patrones = this.patronesAnteriores();
+    if (!patrones.findings.length) return;
+    for (const episodio of analisis.episodes) {
+      const comida = this.day().meals.find((candidata) => candidata.injectionId === episodio.mealId);
+      if (!comida) continue;
+      for (const aviso of avisosParaLaPrevision(comida, patrones, this.data.foods())) {
+        episodio.recs.push({ level: aviso.sinHidratos ? 'info' : 'atencion', code: 'alimentos-repetidos', text: aviso.texto });
+      }
+    }
   }
 
   protected gramosPorRacion(): number {
@@ -198,7 +224,7 @@ export class DayCurve implements DoCheck {
       // además, alimentos que se repiten antes de subidas o bajadas de glucemia
       const patronesAlimentos = foodPatterns(merged, this.data.foods());
       const extra: PatternFinding[] = patronesAlimentos.findings.map((hallazgo) => ({
-        level: hallazgo.outcome === 'hipo' ? 'alerta' : 'atencion',
+        level: hallazgo.scope === 'sinHidratos' ? 'info' : hallazgo.outcome === 'hipo' ? 'alerta' : 'atencion',
         text: `${hallazgo.outcome === 'hipo' ? 'Bajadas' : 'Subidas'} · ${hallazgo.text}`,
       }));
       this.food.set(patronesAlimentos);

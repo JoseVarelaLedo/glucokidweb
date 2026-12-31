@@ -24,7 +24,7 @@ import { signal } from '@angular/core';
 import { FOOD_GROUPS, makeDefaultModel } from './defaults';
 import { classify } from './glucose';
 import { KALMAN, iniciarKalman, predecirKalman, desviacionKalman, corregirKalman } from './kalman';
-import { Arrow, DayRecord, Food, Meal, PredictModel, Reading, Settings } from './models';
+import { Arrow, DayRecord, Food, FoodEntry, Meal, PredictModel, Reading, Settings } from './models';
 
 /* ------------------------------------------------------------------ */
 /* Utilidades                                                           */
@@ -93,6 +93,17 @@ const FAT_GROUP: string = FOOD_GROUPS.find((grupo) => grupo.startsWith('Proteín
 export function isCarbFree(name: string | null | undefined, foods: Food[]): boolean {
   const alimento = findFood(name ?? '', foods);
   return !!alimento && alimento.carbsPer100g <= 0;
+}
+
+/**
+ * ¿Este alimento, tal como está anotado, aporta hidratos? No si el catálogo dice que no los tiene o si se anotó con 0 raciones. Sin raciones anotadas
+ * manda el catálogo, y si tampoco está en él, no constan hidratos.
+ */
+export function tieneHidratosAnotados(alimentoAnotado: FoodEntry, foods: Food[]): boolean {
+  const alimento = findFood(alimentoAnotado.name ?? '', foods);
+  if (alimento && alimento.carbsPer100g <= 0) return false;
+  if (typeof alimentoAnotado.rations === 'number' && Number.isFinite(alimentoAnotado.rations)) return alimentoAnotado.rations > 0;
+  return !!alimento;
 }
 
 /**

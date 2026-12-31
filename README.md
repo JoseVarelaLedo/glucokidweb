@@ -72,6 +72,7 @@ si tienes dudas, hazlo **privado**.
 
 - `core/glucose.ts` reglas de clasificación (hipo, tendencias, estable, hiper).
 - `core/dose.ts` cálculo de dosis (preparado para añadir factores de corrección como `DoseAdjustment`).
+- `core/probabilidad-por-azar.ts` prueba de Fisher y corrección por comparaciones múltiples (recomendaciones y patrones de alimentos).
 - `core/predict.ts` modelo predictivo (insulina activa, absorción de hidratos a partir de raciones, desviaciones, patrones).
 - `core/evolution.ts` estadísticas y tendencia por semana, mes y año.
 - `core/calibration.ts` y `core/calibration.service.ts` fiabilidad del sensor frente a las glucemias capilares.
@@ -345,8 +346,11 @@ por su nombre (alarga la absorción en la curva prevista): si lo renombras, actu
 
 - Cálculo en `core/food-patterns.ts`. Para cada comida con alimentos y hora se miran las **4 h siguientes** (sin pasar de la comida siguiente, y sin contar los primeros 30 min)
   y se anota si la glucemia **superó 180** o **bajó de 70** mg/dL. Se usan las mediciones anotadas y, si hay, la serie continua del sensor importada.
-- Después se compara cada alimento (y cada grupo de alimentos) con **el resto de las comidas**. Un alimento solo se señala si aparece **al menos 4 veces, en 3 días distintos**,
+- Después se compara cada alimento **con hidratos** (y cada grupo de alimentos) con **el resto de las comidas**. Un alimento solo se señala si aparece **al menos 4 veces, en 3 días distintos**,
   con **3 picos como mínimo**, en la mitad o más de sus comidas, y **de forma claramente peor** que el resto (cota inferior de Wilson al 90 %, para no señalar casualidades).
+- **Combinaciones**: las parejas de alimentos con hidratos se señalan si juntos salen peor que cada uno por separado (20 puntos o más) y la diferencia pasa la corrección por comparaciones múltiples.
+- **Alimentos sin hidratos anotados** (0 g en el catálogo, 0 raciones, o fuera del catálogo y sin raciones): nunca se señalan como causa. Si coinciden con picos, se avisa de vigilar con qué se combinan y a qué horas se registran los picos.
+- **Junto a la previsión de cada comida** (curva del día) se avisa si lleva un alimento o una combinación que ya se ha repetido antes de picos en los 90 días anteriores. **No cambia la curva** ni ninguna dosis.
 - No se atribuye a la comida una subida si ya había hiperglucemia antes de comer, ni una bajada si ya había hipoglucemia antes o hubo actividad física cerca.
 - Aparece en el botón **«Buscar patrones en los últimos 14 días»** (junto a la curva del día) y en la tarjeta **«Alimentos y glucemia»** de Semana, Mes y Año.
   Con pocos días suele no haber suficientes repeticiones: en el mes y el año se ve más.
@@ -358,7 +362,8 @@ por su nombre (alarga la absorción en la curva prevista): si lo renombras, actu
 - El **aviso** de que no tienen base médica y de que hay que consultar al equipo de endocrinología está siempre visible.
 - Se aprende de los **90 días** hasta el final del periodo (en *Año*, del año entero, con un mínimo de 90 días). Primero salen las pautas con algún caso en el periodo; el resto queda en «Otras recomendaciones aprendidas».
 - **Qué recomienda**:
-  - alimentos que conviene evitar en una comida concreta, y combinaciones que van peor que cada alimento por separado;
+  - alimentos **con hidratos** que conviene evitar en una comida concreta, y combinaciones de ellos que van peor que cada alimento por separado (se comparan solo con otras comidas con hidratos);
+  - de los alimentos **sin hidratos anotados** solo se avisa, en una tarjeta aparte, de vigilar con qué se combinan, con las horas en las que se registraron los picos;
   - suplemento antes o después de la actividad según la glucemia al empezar (el momento sale de cuándo llegan las bajadas; la **cantidad no se dice nunca**);
   - a qué horas conviene menos actividad, si viene bien moverse después de una comida y si hay más bajadas la noche siguiente;
   - raciones por comida (nunca por debajo de las previstas en *Ajustes*), espera entre la insulina y la comida (solo con 100 mg/dL o más y sin bajar), rebotes tras una bajada y horas en las que se repiten las bajadas o las subidas;
@@ -366,7 +371,7 @@ por su nombre (alarga la absorción en la curva prevista): si lo renombras, actu
 - **Cuándo recomienda algo**: al menos 4 casos en 3 días distintos y 3 picos. Los alimentos, las rutinas, la hora de la actividad y las noches se comparan además con el resto de casos (prueba exacta de Fisher; en las tres primeras, con corrección de Benjamini–Hochberg al 10 % por hacer muchas comparaciones).
   El suplemento, las horas a vigilar y los rebotes se señalan solo por frecuencia.
 - **Alimentos**: se valoran en cada comida y en todas juntas (comparando solo con los momentos del día en los que se ha tomado ese alimento). La medición de antes de la comida siguiente cuenta como resultado, y la cena se sigue después de medianoche.
-  Con 2 o 3 coincidencias se enseñan aparte, en «Alimentos a vigilar (sin confirmar)»: pueden ser casualidad y no se recomienda evitarlos. Si no hay ninguna recomendación, la pantalla dice cuántas comidas se han podido valorar.
+  Con 2 o 3 coincidencias se enseñan aparte, en «Alimentos a vigilar (sin confirmar)», también las combinaciones: pueden ser casualidad y no se recomienda evitarlos. Si no hay ninguna recomendación, la pantalla dice cuántas comidas se han podido valorar.
 - **Modelos**: la previsión ajustada a cada persona, con la corrección de TensorFlow si está activa, indica si la glucemia se apartó de lo que ya explican las raciones y la insulina. Si no se apartó, se recomienda revisar la cantidad y no evitar el alimento.
 - Los avisos sobre empezar la actividad por debajo de 90 mg/dL o por encima de 270 (cetonas) son referencias generales de las [guías pediátricas de ejercicio EASD/ISPAD de 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7702152), no algo aprendido.
 - Son coincidencias, no causas: también influyen la dosis, el estrés, la enfermedad o lo que no se ha anotado.
